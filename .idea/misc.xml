@@ -7,6 +7,18 @@
         <option value="$PROJECT_DIR$/pom.xml" />
       </list>
     </option>
+    <option name="ignoredFiles">
+      <set>
+        <option value="$PROJECT_DIR$/hify-agent/pom.xml" />
+        <option value="$PROJECT_DIR$/hify-bootstrap/pom.xml" />
+        <option value="$PROJECT_DIR$/hify-common/pom.xml" />
+        <option value="$PROJECT_DIR$/hify-conversation/pom.xml" />
+        <option value="$PROJECT_DIR$/hify-knowledge/pom.xml" />
+        <option value="$PROJECT_DIR$/hify-mcp/pom.xml" />
+        <option value="$PROJECT_DIR$/hify-model/pom.xml" />
+        <option value="$PROJECT_DIR$/hify-workflow/pom.xml" />
+      </set>
+    </option>
   </component>
   <component name="ProjectInspectionProfilesVisibleTreeState">
     <entry key="Project Default">
