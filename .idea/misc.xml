@@ -7,18 +7,6 @@
         <option value="$PROJECT_DIR$/pom.xml" />
       </list>
     </option>
-    <option name="ignoredFiles">
-      <set>
-        <option value="$PROJECT_DIR$/hify-agent/pom.xml" />
-        <option value="$PROJECT_DIR$/hify-bootstrap/pom.xml" />
-        <option value="$PROJECT_DIR$/hify-common/pom.xml" />
-        <option value="$PROJECT_DIR$/hify-conversation/pom.xml" />
-        <option value="$PROJECT_DIR$/hify-knowledge/pom.xml" />
-        <option value="$PROJECT_DIR$/hify-mcp/pom.xml" />
-        <option value="$PROJECT_DIR$/hify-model/pom.xml" />
-        <option value="$PROJECT_DIR$/hify-workflow/pom.xml" />
-      </set>
-    </option>
   </component>
   <component name="ProjectInspectionProfilesVisibleTreeState">
     <entry key="Project Default">
@@ -193,7 +181,7 @@
       </profile-state>
     </entry>
   </component>
-  <component name="ProjectRootManager" version="2" languageLevel="JDK_1_8" default="true" project-jdk-name="azul-1.8" project-jdk-type="JavaSDK">
+  <component name="ProjectRootManager" version="2" languageLevel="JDK_17" default="true" project-jdk-name="corretto-17" project-jdk-type="JavaSDK">
     <output url="file://$PROJECT_DIR$/out" />
   </component>
 </project>
