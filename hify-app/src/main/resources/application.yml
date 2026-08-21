@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: hify-app
+
+  # ===== MySQL：业务数据 =====
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://192.168.1.102:3306/hify?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: Root@175926xy
+
+  # ===== Redis：缓存 + 对话上下文 =====
+  data:
+    redis:
+      host: 192.168.1.102
+      port: 6380
+      password: 175926xy
+      database: 0
+      timeout: 5s
+
+# 服务端口
+server:
+  port: 8080
+
+mybatis-plus:
+  configuration:
+    # 下划线字段映射驼峰属性，与数据库规范（小写下划线）保持一致
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: true

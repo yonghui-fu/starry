@@ -1,0 +1,113 @@
+# Java
+*.class
+*.jar
+*.war
+*.ear
+*.logs
+*.log
+
+# Maven
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+.mvn/wrapper/maven-wrapper.jar
+
+# Gradle
+build/
+.gradle/
+
+# IDE - IntelliJ IDEA
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+modules/
+
+# IDE - Eclipse
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+bin/
+
+# IDE - VS Code
+.vscode/
+
+# IDE - NetBeans
+nbproject/private/
+build/*.nb
+nbbuild/
+dist/
+nbdist/
+.nb-gradle/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Node.js (for hify-web if it has a package.json that uses node)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Frontend build outputs (hify-web)
+hify-web/dist/
+hify-web/.vite/
+hify-web/node_modules/.vite/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+*.env
+
+# Logs
+logs/
+*.log
+temp/
+
+# Spring Boot
+*.pid
+
+# Application config (local overrides)
+application-local.yml
+application-local.properties
+application-dev.yml
+application-dev.properties
+
+# Containers / Docker
+deploy/docker-compose.override.yml
+
+# Vault / Secrets (should never be committed)
+*.pem
+*.key
+secrets/
+.vault/
+
+# Temporary files
+*.swp
+*.swo
+*~
+tmp/
+temp/
