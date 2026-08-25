@@ -11,10 +11,34 @@ import lombok.Getter;
 @Getter
 public enum ErrorCode {
 
-    SYSTEM_ERROR(1000, "系统内部错误"),
+    // 通用（1000-1999）
+    INTERNAL_ERROR(1000, "系统内部错误"),
     PARAM_ERROR(1001, "参数错误"),
     UNAUTHORIZED(1002, "未授权"),
-    NOT_FOUND(1004, "资源不存在");
+    NOT_FOUND(1004, "资源不存在"),
+
+    // LLM 调用异常（1901-1905）
+    LLM_TIMEOUT(1901, "LLM 请求超时"),
+    LLM_AUTH_FAILED(1902, "LLM 认证失败"),
+    LLM_RATE_LIMITED(1903, "LLM 请求限流"),
+    LLM_BUSINESS_ERROR(1904, "LLM 业务错误"),
+    LLM_SYSTEM_ERROR(1905, "LLM 系统错误"),
+
+    // Provider 模块错误码（2000-2999）
+    PROVIDER_NOT_FOUND(2001, "提供商不存在"),
+    PROVIDER_NAME_DUPLICATE(2002, "提供商名称已存在"),
+    PROVIDER_TYPE_UNSUPPORTED(2003, "不支持的提供商类型"),
+    PROVIDER_CONNECTION_FAILED(2004, "提供商连接失败"),
+    MODEL_CONFIG_NOT_FOUND(2005, "模型配置不存在"),
+    MODEL_CONFIG_NAME_DUPLICATE(2006, "模型名称已存在"),
+    MODEL_CONFIG_MODEL_ID_DUPLICATE(2007, "模型 ID 已存在"),
+    PROVIDER_NOT_ENABLED(2008, "提供商未启用"),
+
+    // Agent 模块错误码（3000-3999）
+    AGENT_NOT_FOUND(3001, "Agent 不存在"),
+    AGENT_NAME_DUPLICATE(3002, "Agent 名称已存在"),
+    AGENT_MODEL_CONFIG_NOT_FOUND(3003, "绑定的模型配置不存在"),
+    AGENT_TOOL_DUPLICATE(3004, "Agent 工具关联已存在");
 
     private final int code;
     private final String message;
