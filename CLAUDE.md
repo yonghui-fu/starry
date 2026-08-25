@@ -1,4 +1,6 @@
-# Hify 项目规范
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## 项目概述
 
@@ -8,28 +10,31 @@ Hify 是一个简版的 AI Agent 开发平台（参考 Dify），可本地部署
 前端：Vue 3 + TypeScript + Element Plus + Vite
 容器化：Docker + K8s
 
-### 做什么
-- 多模型提供商管理（OpenAI、Claude、Gemini、Ollama）
-- Agent 创建与配置（绑模型、绑工具、System Prompt）
-- 对话引擎（流式响应、多轮对话、上下文管理）
-- RAG 知识库（文档上传、向量检索、引用回答）
-- 简版工作流编排（顺序执行、条件分支）
-- MCP 工具接入（Agent 可调用外部工具）
-- 管理控制台（前端界面）
+---
 
-### 不做什么
-- 不做可视化工作流拖拽编排
-- 不做多租户 / 权限体系
-- 不做插件市场、计费系统
-- 不做消息推送、WebSocket 长连接（用 SSE 替代）
+## 开发命令
+
+```bash
+# 后端构建
+mvn clean package -DskipTests
+
+# 后端运行（根目录）
+mvn -pl hify-app -am clean compile exec:java
+
+# 前端开发
+cd hify-web && npm run dev
+
+# 前端构建
+cd hify-web && npm run build
+
+# 完整启动（本地开发）
+# 终端1: mvn -pl hify-app -am clean compile exec:java
+# 终端2: cd hify-web && npm run dev
+```
 
 ---
 
 ## 架构
-
-### 整体结构
-模块化单体。一个 Spring Boot 应用，Maven 多模块组织。
-模块间通过 Service 接口调用，不直接引用其他模块的实现类，为后续微服务拆分留口子。
 
 ### 模块划分
 ```
@@ -65,22 +70,10 @@ hify/
 - 流式响应使用 SseEmitter + 独立线程池
 
 ### 缓存策略
-- Provider / Agent 配置：Redis Cache-Aside，TTL 30min
+- Provider / Agent 配置：Redis Cache-Aside，TTL 30min，使用 `@Cacheable` / `@CacheEvict`
 - 对话上下文：Redis，TTL 2h，key = session:{sessionId}
 - 对话消息持久化走 MySQL，不缓存
 - MCP Server 配置数量少，不缓存
-
-### 部署架构（当前 50 人规模）
-Nginx（静态文件 + API 反向代理）→ Spring Boot → MySQL / Redis / pgvector / LLM API
-- Nginx 配置 SSE 需要 proxy_buffering off
-- 全部组件 Docker 镜像化，K8s 部署
-- 本地开发直接 java -jar + npm run dev
-
-### 扩展路径（几千人规模，当前不做但不堵死）
-1. chat 模块拆分独立部署，水平扩展
-2. MySQL 读写分离
-3. Redis 单实例 → 集群
-4. 引入消息队列做异步处理（对话日志异步写入）
 
 ---
 
@@ -101,12 +94,6 @@ src/main/java/com/hify/{module}/
 └── constant/          # 模块级常量
 ```
 
-### 分层规则
-- Controller 只做参数校验和调用 Service，不写业务逻辑
-- Service 处理所有业务逻辑
-- 跨模块调用走 Service 接口，不直接引用其他模块的 Mapper 或 Entity
-- 公共工具类、基类放 hify-common
-
 ### 前端结构
 ```
 hify-web/src/
@@ -122,6 +109,12 @@ hify-web/src/
 │   └── chat/
 └── App.vue
 ```
+
+### 分层规则
+- Controller 只做参数校验和调用 Service，不写业务逻辑
+- Service 处理所有业务逻辑
+- 跨模块调用走 Service 接口，不直接引用其他模块的 Mapper 或 Entity
+- 公共工具类、基类放 hify-common
 
 ---
 
@@ -158,8 +151,6 @@ knowledge_base (知识库)
         └── → document_chunk (文档分块) [1:N]
 ```
 
-具体表字段详见 docs/er-diagram.md
-
 ---
 
 ## 接口规范
@@ -184,11 +175,6 @@ POST   /api/v1/providers/{id}/test-connection  # 非 CRUD 操作用动词
 ### 分页
 - 请求：page（从 1 开始）、pageSize（默认 20，最大 100）
 - 响应：Result<PageResult<T>>，PageResult 包含 list、total、page、pageSize
-
-### 空值处理
-- 列表字段空时返回 []，不返回 null
-- 字符串字段空时返回 ""，不返回 null
-- 对象不存在时返回 null
 
 ### 错误码
 四位数字，按模块分段：
@@ -224,7 +210,29 @@ POST   /api/v1/providers/{id}/test-connection  # 非 CRUD 操作用动词
 - 架构选择给我 2-3 个方案对比，我来拍板
 - 规范没覆盖的情况，先问我，不要自己编规矩
 
+### 依赖注入
+使用 `@Autowired` 字段注入，不使用构造器注入（禁止 `@RequiredArgsConstructor` / `private final`）：
+```java
+@Service
+public class ProviderServiceImpl implements ProviderService {
+    @Autowired
+    ProviderMapper providerMapper;
+    @Autowired
+    ProviderAdapterFactory providerAdapterFactory;
+}
+```
+
+### 异常处理
+- 统一使用 `BizException(ErrorCode.XXX)`，禁止自定义异常类
+- 禁止硬编码错误码和错误信息，必须使用 `ErrorCode` 枚举
+- `ErrorCode` 按模块分段追加：1000-1999 通用，2000-2999 Provider，3000-3999 Agent，4000-4999 Chat，5000-5999 MCP，6000-6999 Workflow，7000-7999 Knowledge
+
 ### 线程池使用
 - LLM 调用必须使用 @Qualifier("llmExecutor") 注入的线程池
 - 异步非关键任务使用 @Qualifier("asyncExecutor")
 - 禁止在业务代码中 new Thread() 或使用默认线程池
+
+### 缓存使用
+- 使用 Spring Cache 注解（`@Cacheable`、`@CacheEvict`）
+- Redis Cache-Aside 模式：先查缓存，缓存不存在再查库并回填
+- 缓存 key 命名：模块名-cache，如 "provider-cache"

@@ -107,6 +107,14 @@
                 <artifactId>pgvector</artifactId>
                 <version>${pgvector.version}</version>
             </dependency>
+
+            <!-- ===== Lombok：注解生成 getter/setter/builder 等 ===== -->
+            <dependency>
+                <groupId>org.projectlombok</groupId>
+                <artifactId>lombok</artifactId>
+                <version>${lombok.version}</version>
+                <optional>true</optional>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 </project>

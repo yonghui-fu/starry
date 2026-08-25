@@ -1,6 +1,6 @@
 package com.hify.common.util;
 
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -11,10 +11,10 @@ import java.util.concurrent.TimeUnit;
  * Redis 基础工具类：封装常用的 get/set/delete/expire 操作。
  */
 @Component
-@RequiredArgsConstructor
 public class RedisUtil {
 
-    private final RedisTemplate<String, Object> redisTemplate;
+    @Autowired
+    RedisTemplate<String, Object> redisTemplate;
 
     /**
      * 写入缓存，不设置过期时间。

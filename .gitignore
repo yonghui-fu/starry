@@ -105,6 +105,9 @@ deploy/docker-compose.override.yml
 secrets/
 .vault/
 
+# Claude Code
+.claude/
+
 # Temporary files
 *.swp
 *.swo

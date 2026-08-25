@@ -17,6 +17,11 @@ spring:
       password: 175926xy
       database: 0
       timeout: 5s
+  cache:
+    redis:
+      time-to-live: 30m
+      cache-prefix:
+        prefix: hify
 
 # 服务端口
 server:
@@ -28,3 +33,22 @@ mybatis-plus:
     map-underscore-to-camel-case: true
   global-config:
     banner: true
+
+# ===== Resilience4j 熔断器配置 =====
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 30s
+        permittedNumberOfCallsInHalfOpenState: 3
+        slidingWindowType: COUNT_BASED
+        minimumNumberOfCalls: 10
+        recordExceptions:
+          - java.io.IOException
+          - java.util.concurrent.TimeoutException
+          - org.springframework.web.client.RestClientException
+    instances:
+      default:
+        baseConfig: default
