@@ -18,6 +18,7 @@ import com.hify.provider.mapper.ProviderMapper;
 import com.hify.provider.adapter.ProviderAdapterFactory;
 import com.hify.provider.service.ModelConfigService;
 import com.hify.provider.service.ProviderService;
+import okhttp3.OkHttpClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
@@ -25,6 +26,7 @@ import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 模型提供商 Service 实现
@@ -42,6 +44,11 @@ public class ProviderServiceImpl implements ProviderService {
     ProviderAdapterFactory providerAdapterFactory;
     @Autowired
     ModelConfigService modelConfigService;
+
+    private final OkHttpClient shortTimeoutClient = new OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build();
 
     @Override
     @CacheEvict(cacheNames = "provider-cache", allEntries = true)
@@ -180,7 +187,7 @@ public class ProviderServiceImpl implements ProviderService {
 
     @Override
     public Result<ConnectionTestVO> testConnection(Provider provider) {
-        ConnectionTestVO vo = providerAdapterFactory.testConnection(provider);
+        ConnectionTestVO vo = providerAdapterFactory.testConnection(provider, shortTimeoutClient);
         return vo.success()
                 ? Result.ok(vo)
                 : Result.fail(vo.errorMessage());

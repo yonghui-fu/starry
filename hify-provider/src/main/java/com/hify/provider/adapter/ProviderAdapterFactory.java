@@ -6,6 +6,7 @@ import com.hify.provider.dto.ConnectionTestVO;
 import com.hify.provider.entity.Provider;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
+import okhttp3.OkHttpClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -65,7 +66,7 @@ public class ProviderAdapterFactory {
     /**
      * 测试指定提供商的连通性。
      */
-    public ConnectionTestVO testConnection(Provider provider) {
-        return getAdapter(provider).testConnection(provider);
+    public ConnectionTestVO testConnection(Provider provider, OkHttpClient httpClient) {
+        return getAdapter(provider).testConnection(provider, httpClient);
     }
 }

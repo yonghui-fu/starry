@@ -7,6 +7,7 @@ import com.hify.provider.dto.ConnectionTestVO;
 import com.hify.provider.entity.ModelConfig;
 import com.hify.provider.entity.Provider;
 import lombok.extern.slf4j.Slf4j;
+import okhttp3.OkHttpClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -35,7 +36,7 @@ public class OpenAiAdapter implements ProviderAdapter {
     }
 
     @Override
-    public ConnectionTestVO testConnection(Provider provider) {
+    public ConnectionTestVO testConnection(Provider provider, OkHttpClient shortTimeoutClient) {
         long start = System.currentTimeMillis();
         try {
             String url = buildUrl(provider.getBaseUrl(), BASE_PATH);
@@ -45,7 +46,7 @@ public class OpenAiAdapter implements ProviderAdapter {
                     "Content-Type", "application/json"
             );
 
-            String response = llmHttpClient.get(url, headers);
+            String response = llmHttpClient.get(url, headers, shortTimeoutClient);
             long latency = System.currentTimeMillis() - start;
 
             List<ModelConfig> modelList = parseModels(response);
@@ -108,14 +109,14 @@ public class OpenAiAdapter implements ProviderAdapter {
     }
 
     @Override
-    public List<ModelConfig> listModels(Provider provider) {
+    public List<ModelConfig> listModels(Provider provider, OkHttpClient shortTimeoutClient) {
         try {
             String url = buildUrl(provider.getBaseUrl(), BASE_PATH);
             Map<String, String> headers = Map.of(
                     "Authorization", "Bearer " + getApiKey(provider),
                     "Content-Type", "application/json"
             );
-            String response = llmHttpClient.get(url, headers);
+            String response = llmHttpClient.get(url, headers, shortTimeoutClient);
             return parseModels(response);
         } catch (Exception e) {
             log.warn("[listModels] OpenAI failed for provider {}: {}", provider.getName(), e.getMessage());
