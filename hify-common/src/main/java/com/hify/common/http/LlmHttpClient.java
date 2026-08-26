@@ -63,6 +63,9 @@ public class LlmHttpClient {
     /**
      * 流式 POST，按行回调。
      * 每收到一行非空内容调用 callback，结束后调用 callback(null) 表示流结束。
+     * <p>
+     * 如果 callback 抛出 ClientDisconnectedException，
+     * 立即停止读流，让异常穿透，LLM 连接被关闭。
      */
     public void stream(String url, Map<String, String> headers, String body, Consumer<String> callback) {
         Request request = buildRequest(url, headers, body);
@@ -83,7 +86,7 @@ public class LlmHttpClient {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (!line.isBlank()) {
-                        callback.accept(line);
+                        callback.accept(line);  // 抛出 ClientDisconnectedException 时立即中断循环
                     }
                 }
             }
@@ -91,6 +94,9 @@ public class LlmHttpClient {
             log.info("LLM STREAM {} completed cost={}ms", url, elapsed);
             callback.accept(null);
 
+        } catch (ClientDisconnectedException e) {
+            // 客户端断连，让异常穿透，不包装
+            throw e;
         } catch (SocketTimeoutException e) {
             log.warn("LLM STREAM {} timeout", url);
             throw new LlmApiException(LlmApiException.Type.TIMEOUT, "LLM 流式请求超时：" + url, e);

@@ -2,6 +2,8 @@ package com.hify.provider.adapter;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hify.common.dto.ChatRequest;
+import com.hify.common.dto.ChatResponse;
 import com.hify.common.http.LlmHttpClient;
 import com.hify.provider.dto.ConnectionTestVO;
 import com.hify.provider.entity.ModelConfig;
@@ -14,16 +16,19 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
 /**
  * Anthropic 适配器。
- * 认证方式：x-api-key + anthropic-version，模型列表接口：GET /v1/models，模型数组：response.data
+ * 认证方式：x-api-key + anthropic-version
+ * Chat 接口：POST /v1/messages（流式需加 "stream":true）
  */
 @Slf4j
 @Component
 public class AnthropicAdapter implements ProviderAdapter {
 
-    private static final String BASE_PATH = "/v1/models";
+    private static final String CHAT_PATH = "/v1/messages";
+    private static final int DEFAULT_MAX_TOKENS = 4096;
 
     @Autowired
     LlmHttpClient llmHttpClient;
@@ -39,7 +44,7 @@ public class AnthropicAdapter implements ProviderAdapter {
     public ConnectionTestVO testConnection(Provider provider, OkHttpClient shortTimeoutClient) {
         long start = System.currentTimeMillis();
         try {
-            String url = buildUrl(provider.getBaseUrl(), BASE_PATH);
+            String url = buildUrl(provider.getBaseUrl(), "/v1/models");
 
             Map<String, String> headers = Map.of(
                     "x-api-key", getApiKey(provider),
@@ -101,7 +106,7 @@ public class AnthropicAdapter implements ProviderAdapter {
     @Override
     public List<ModelConfig> listModels(Provider provider, OkHttpClient shortTimeoutClient) {
         try {
-            String url = buildUrl(provider.getBaseUrl(), BASE_PATH);
+            String url = buildUrl(provider.getBaseUrl(), "/v1/models");
             Map<String, String> headers = Map.of(
                     "x-api-key", getApiKey(provider),
                     "anthropic-version", "2023-06-01",
@@ -113,5 +118,166 @@ public class AnthropicAdapter implements ProviderAdapter {
             log.warn("[listModels] Anthropic failed for provider {}: {}", provider.getName(), e.getMessage());
             return List.of();
         }
+    }
+
+    // ── Chat 接口实现 ─────────────────────────────────────────
+
+    @Override
+    public ChatResponse chat(ChatRequest request, Provider provider) {
+        String url = buildUrl(provider.getBaseUrl(), CHAT_PATH);
+        String body = buildChatBody(request, false);
+        Map<String, String> headers = authHeaders(provider);
+
+        String response = llmHttpClient.post(url, headers, body);
+        return parseChatResponse(response);
+    }
+
+    @Override
+    public void streamChat(ChatRequest request, Provider provider,
+                          BiConsumer<String, ChatResponse> onChunk) {
+        String url = buildUrl(provider.getBaseUrl(), CHAT_PATH);
+        String body = buildChatBody(request, true);
+        Map<String, String> headers = authHeaders(provider);
+
+        StringBuilder fullContent = new StringBuilder();
+        ChatResponse.FinishReason[] finishReason = {ChatResponse.FinishReason.STOP};
+        int[] completionTokens = {0};
+
+        llmHttpClient.stream(url, headers, body, line -> {
+            if (line == null) {
+                onChunk.accept(null, ChatResponse.of(fullContent.toString(), finishReason[0], completionTokens[0]));
+                return;
+            }
+            ParseResult r = parseStreamLine(line);
+            if (r == null) {
+                return;
+            }
+            if (r.isEnd) {
+                if (r.completionTokens > 0) {
+                    completionTokens[0] = r.completionTokens;
+                }
+                if (r.finishReason != null) {
+                    finishReason[0] = r.finishReason;
+                }
+                onChunk.accept(null, ChatResponse.of(fullContent.toString(), finishReason[0], completionTokens[0]));
+                return;
+            }
+            if (r.content != null && !r.content.isEmpty()) {
+                fullContent.append(r.content);
+                onChunk.accept(r.content, null);
+            }
+            if (r.completionTokens > 0) {
+                completionTokens[0] = r.completionTokens;
+            }
+        });
+    }
+
+    private record ParseResult(String content, ChatResponse.FinishReason finishReason,
+                               int completionTokens, boolean isEnd) {}
+
+    private Map<String, String> authHeaders(Provider provider) {
+        return Map.of(
+                "x-api-key", getApiKey(provider),
+                "anthropic-version", "2023-06-01",
+                "Content-Type", "application/json"
+        );
+    }
+
+    private String buildChatBody(ChatRequest request, boolean stream) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{");
+        sb.append("\"model\":\"").append(request.modelId()).append("\",");
+        sb.append("\"messages\":[");
+        for (int i = 0; i < request.messages().size(); i++) {
+            ChatRequest.Message msg = request.messages().get(i);
+            if (i > 0) sb.append(",");
+            sb.append("{\"role\":\"").append(escapeJson(msg.role())).append("\",");
+            sb.append("\"content\":\"").append(escapeJson(msg.content())).append("\"}");
+        }
+        sb.append("]");
+        if (request.temperature() != null) {
+            sb.append(",\"temperature\":").append(request.temperature());
+        }
+        // Anthropic max_tokens 必填，null 时使用默认值
+        int maxTokens = request.maxTokens() != null ? request.maxTokens() : DEFAULT_MAX_TOKENS;
+        sb.append(",\"max_tokens\":").append(maxTokens);
+        if (stream) {
+            sb.append(",\"stream\":true");
+        }
+        sb.append("}");
+        return sb.toString();
+    }
+
+    private String escapeJson(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+    }
+
+    private ChatResponse parseChatResponse(String response) {
+        try {
+            JsonNode root = objectMapper.readTree(response);
+            String content = root.path("content").path(0).path("text").asText("");
+            String stopReason = root.path("stop_reason").asText("end_turn");
+            int tokens = root.path("usage").path("output_tokens").asInt(0);
+
+            ChatResponse.FinishReason reason = mapFinishReason(stopReason);
+            return ChatResponse.of(content, reason, tokens);
+        } catch (Exception e) {
+            log.error("[Anthropic] failed to parse chat response: {}", e.getMessage());
+            return ChatResponse.error("解析响应失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 解析 Anthropic SSE 流式块。
+     * Anthropic 事件流有两类行：
+     * <ul>
+     *   <li>event: content_block_delta  →  后续 data 行包含 delta.text</li>
+     *   <li>event: message_stop        →  流结束，后续无 data 行</li>
+     * </ul>
+     * 为简化实现，直接在 data 行中解析 type=content_block_delta 的 text 字段，
+     * 忽略 event 行（因为同一次 HTTP 响应中顺序固定）。
+     */
+    private ParseResult parseStreamLine(String line) {
+        if (!line.startsWith("data:")) {
+            return null;
+        }
+        String json = line.substring(5).trim();
+        if (json.isEmpty()) {
+            return null;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(json);
+            String type = node.path("type").asText(null);
+
+            if ("content_block_delta".equals(type)) {
+                int tokens = 1; // 每个 delta 片段算 1 token
+                String content = node.path("delta").path("text").asText(null);
+                return new ParseResult(content, null, tokens, false);
+            }
+            if ("message_stop".equals(type)) {
+                int tokens = 0;
+                JsonNode usage = node.path("usage");
+                if (!usage.isMissingNode()) {
+                    tokens = usage.path("output_tokens").asInt(0);
+                }
+                return new ParseResult(null, ChatResponse.FinishReason.STOP, tokens, true);
+            }
+            return null;
+        } catch (Exception e) {
+            log.warn("[Anthropic] stream parse error: {} | line: {}", e.getMessage(), line);
+            return null;
+        }
+    }
+
+    private ChatResponse.FinishReason mapFinishReason(String stopReason) {
+        if ("max_tokens".equals(stopReason) || "length".equals(stopReason)) {
+            return ChatResponse.FinishReason.LENGTH;
+        }
+        return ChatResponse.FinishReason.STOP;
     }
 }

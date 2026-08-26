@@ -38,7 +38,15 @@ public enum ErrorCode {
     AGENT_NOT_FOUND(3001, "Agent 不存在"),
     AGENT_NAME_DUPLICATE(3002, "Agent 名称已存在"),
     AGENT_MODEL_CONFIG_NOT_FOUND(3003, "绑定的模型配置不存在"),
-    AGENT_TOOL_DUPLICATE(3004, "Agent 工具关联已存在");
+    AGENT_TOOL_DUPLICATE(3004, "Agent 工具关联已存在"),
+
+    // Chat 模块错误码（4000-4999）
+    CHAT_SESSION_NOT_FOUND(4001, "会话不存在"),
+    CHAT_SESSION_ARCHIVED(4002, "会话已归档"),
+    CHAT_MESSAGE_CONTENT_EMPTY(4003, "消息内容不能为空"),
+    CHAT_LLM_CALL_FAILED(4004, "LLM 调用失败"),
+    CHAT_STREAM_INTERRUPTED(4005, "流式响应被中断"),
+    CHAT_CONTEXT_BUILD_FAILED(4006, "上下文构建失败");
 
     private final int code;
     private final String message;

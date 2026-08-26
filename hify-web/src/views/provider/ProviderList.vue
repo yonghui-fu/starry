@@ -69,14 +69,13 @@ const handleAdd = () => {
 }
 
 const handleSubmit = async (data: ProviderFormData) => {
-  // 确保 apiKey 放入 authConfig
   const payload = {
-    ...data,
     name: data.name!,
     type: data.type!,
     baseUrl: data.baseUrl!,
-    authConfig: { ...data.authConfig, apiKey: data.apiKey }
-  } as any
+    authConfig: { ...data.authConfig, apiKey: data.apiKey },
+    enabled: data.enabled ?? 1
+  }
 
   if (editingProviderId.value) {
     await updateProvider(editingProviderId.value, payload)

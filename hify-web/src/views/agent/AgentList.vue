@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
-import { getAgentList, createAgent, updateAgent, deleteAgent, replaceAgentTools, type Agent, type AgentDetailDTO, type AgentCreateDTO, type AgentUpdateDTO } from '@/api/agent'
+import { getAgentList, getAgentDetail, createAgent, updateAgent, deleteAgent, type Agent, type AgentDetailDTO, type AgentCreateDTO, type AgentUpdateDTO } from '@/api/agent'
 import { getProviderList } from '@/api/provider'
 import { ElMessage } from 'element-plus'
 import HifyTable from '@/components/HifyTable.vue'
@@ -12,7 +12,6 @@ import { notifySuccess } from '@/utils/notify'
 const tableRef = ref<any>()
 const dialogRef = ref<any>()
 const dialogVisible = ref(false)
-const toolsDialogRef = ref<any>()
 const toolsDialogVisible = ref(false)
 const editingAgentId = ref<number | undefined>()
 const currentAgentTools = ref<AgentDetailDTO['tools']>([])
@@ -114,13 +113,6 @@ const handleSubmit = async (data: any) => {
   }
   dialogVisible.value = false
   tableRef.value?.refresh()
-}
-
-const handleToolsSubmit = async (toolIds: number[]) => {
-  if (!editingAgentId.value) return
-  await replaceAgentTools(editingAgentId.value, { toolIds })
-  notifySuccess('工具配置成功')
-  toolsDialogVisible.value = false
 }
 </script>
 

@@ -1,11 +1,14 @@
 package com.hify.provider.adapter;
 
+import com.hify.common.dto.ChatRequest;
+import com.hify.common.dto.ChatResponse;
 import com.hify.provider.dto.ConnectionTestVO;
 import com.hify.provider.entity.ModelConfig;
 import com.hify.provider.entity.Provider;
 import okhttp3.OkHttpClient;
 
 import java.util.List;
+import java.util.function.BiConsumer;
 
 /**
  * 模型提供商适配器接口。
@@ -36,4 +39,30 @@ public interface ProviderAdapter {
      * @return 模型配置列表（只填充 name、modelId、contextSize、enabled=1）
      */
     List<ModelConfig> listModels(Provider provider, OkHttpClient httpClient);
+
+    /**
+     * 同步 Chat，返回完整响应。
+     * 出错时抛出 LlmApiException，不返回 null。
+     *
+     * @param request  Chat 请求
+     * @param provider 提供商实体
+     * @return 完整响应
+     */
+    ChatResponse chat(ChatRequest request, Provider provider);
+
+    /**
+     * 流式 Chat，每收到一个文本片段就回调 onChunk。
+     * <p>
+     * 协议约定：
+     * <ul>
+     *   <li>每收到一个文本 delta，调用 {@code onChunk.accept(deltaText, null)}</li>
+     *   <li>流正常结束时，调用 {@code onChunk.accept(null, finalResponse)}，finalResponse 含精确统计</li>
+     *   <li>流异常终止时，调用 {@code onChunk.accept(null, errorResponse)}，再抛 LlmApiException</li>
+     * </ul>
+     *
+     * @param request  Chat 请求
+     * @param provider 提供商实体
+     * @param onChunk  回调：deltaText 非空=文本块，finalResponse 非空=流结束
+     */
+    void streamChat(ChatRequest request, Provider provider, BiConsumer<String, ChatResponse> onChunk);
 }
