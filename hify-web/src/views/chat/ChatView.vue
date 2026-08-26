@@ -113,6 +113,15 @@ const scrollToBottom = () => {
   })
 }
 
+const onInputKeydown = (e: KeyboardEvent) => {
+  // IME 选词未完成时，不发送
+  if (e.isComposing) return
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault()
+    handleSend()
+  }
+}
+
 const handleSend = async () => {
   const content = inputContent.value.trim()
   if (!content || !currentSessionId.value) return
@@ -270,7 +279,7 @@ onMounted(async () => {
             :rows="3"
             placeholder="输入消息，Shift+Enter 换行，Enter 发送"
             :disabled="sending"
-            @keydown.enter.exact.prevent="handleSend"
+            @keydown="onInputKeydown"
           />
           <div class="input-actions">
             <span class="input-hint">Enter 发送，Shift+Enter 换行</span>
