@@ -1,7 +1,7 @@
 #!/bin/bash
 
 BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
-FRONTEND_DIR="$BASE_DIR/hify-web"
+FRONTEND_DIR="$BASE_DIR/starry-web"
 PID_DIR="$BASE_DIR/.pids"
 FRONTEND_PID_FILE="$PID_DIR/frontend.pid"
 

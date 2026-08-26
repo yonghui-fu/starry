@@ -1,0 +1,180 @@
+/* ==========================================================================
+   Starry Button Styles
+   ========================================================================== */
+
+/* 主色渐变按钮 */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--btn-height-md, 36px);
+  padding: 0 var(--btn-padding-x, 16px);
+  background: var(--primary-glow, linear-gradient(135deg, #818cf8 0%, #6366f1 50%, #4f46e5 100%));
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 500;
+  border: none;
+  border-radius: var(--radius-md, 8px);
+  cursor: pointer;
+  transition: all var(--transition-base, 150ms ease);
+  box-shadow: 0 1px 2px rgba(99, 102, 241, 0.2);
+}
+
+.btn-primary:hover {
+  opacity: 0.9;
+  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+  transform: translateY(-1px);
+}
+
+.btn-primary:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 2px rgba(99, 102, 241, 0.2);
+}
+
+.btn-primary:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus, 0 0 0 3px rgba(99, 102, 241, 0.25));
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.btn-primary--sm {
+  height: var(--btn-height-sm, 28px);
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.btn-primary--lg {
+  height: var(--btn-height-lg, 44px);
+  padding: 0 20px;
+  font-size: 15px;
+}
+
+/* 次要按钮（白色边框） */
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--btn-height-md, 36px);
+  padding: 0 var(--btn-padding-x, 16px);
+  background: transparent;
+  color: var(--text-primary, #18181b);
+  font-size: 14px;
+  font-weight: 500;
+  border: 1px solid var(--border-default, #e4e4e7);
+  border-radius: var(--radius-md, 8px);
+  cursor: pointer;
+  transition: all var(--transition-base, 150ms ease);
+}
+
+.btn-secondary:hover {
+  background: var(--gray-50, #fafafa);
+  border-color: var(--border-strong, #d4d4d8);
+}
+
+.btn-secondary:active {
+  background: var(--gray-100, #f4f4f5);
+}
+
+.btn-secondary:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus, 0 0 0 3px rgba(99, 102, 241, 0.25));
+}
+
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-secondary--sm {
+  height: var(--btn-height-sm, 28px);
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.btn-secondary--lg {
+  height: var(--btn-height-lg, 44px);
+  padding: 0 20px;
+  font-size: 15px;
+}
+
+/* 危险按钮 */
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--btn-height-md, 36px);
+  padding: 0 var(--btn-padding-x, 16px);
+  background: var(--error-500, #ef4444);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 500;
+  border: none;
+  border-radius: var(--radius-md, 8px);
+  cursor: pointer;
+  transition: all var(--transition-base, 150ms ease);
+  box-shadow: 0 1px 2px rgba(239, 68, 68, 0.2);
+}
+
+.btn-danger:hover {
+  background: var(--error-600, #dc2626);
+  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.3);
+  transform: translateY(-1px);
+}
+
+.btn-danger:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 2px rgba(239, 68, 68, 0.2);
+}
+
+.btn-danger:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
+}
+
+.btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* 文字按钮 */
+.btn-text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--btn-height-md, 36px);
+  padding: 0 12px;
+  background: transparent;
+  color: var(--primary-600, #4f46e5);
+  font-size: 14px;
+  font-weight: 500;
+  border: none;
+  border-radius: var(--radius-md, 8px);
+  cursor: pointer;
+  transition: all var(--transition-base, 150ms ease);
+}
+
+.btn-text:hover {
+  background: var(--primary-50, #eef2ff);
+}
+
+.btn-text:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus, 0 0 0 3px rgba(99, 102, 241, 0.25));
+}
+
+.btn-text:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

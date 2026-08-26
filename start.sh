@@ -1,8 +1,8 @@
 #!/bin/bash
 
 BACKEND_DIR="$(cd "$(dirname "$0")" && pwd)"
-FRONTEND_DIR="$BACKEND_DIR/hify-web"
-BACKEND_JAR="$BACKEND_DIR/hify-app/target/hify-app-*.jar"
+FRONTEND_DIR="$BACKEND_DIR/starry-web"
+BACKEND_JAR="$BACKEND_DIR/starry-app/target/starry-app-*.jar"
 PID_DIR="$BACKEND_DIR/.pids"
 BACKEND_PID_FILE="$PID_DIR/backend.pid"
 FRONTEND_PID_FILE="$PID_DIR/frontend.pid"
@@ -61,7 +61,7 @@ start_backend() {
         log_error "未找到 JAR 文件，请先构建后端"
         return 1
     fi
-    nohup java -jar "$JAR" &> "$BACKEND_DIR/hify-app.log" &
+    nohup java -jar "$JAR" &> "$BACKEND_DIR/starry-app.log" &
     echo $! > "$BACKEND_PID_FILE"
     log_info "后端已启动，PID: $(cat $BACKEND_PID_FILE)"
     return 0
@@ -94,7 +94,7 @@ start_frontend() {
 }
 
 main() {
-    log_info "========== Hify 启动脚本 =========="
+    log_info "========== Starry 启动脚本 =========="
 
     check_mysql  || exit 1
     check_redis  || exit 1

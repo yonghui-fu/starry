@@ -11,22 +11,22 @@
         <relativePath/>
     </parent>
 
-    <groupId>com.hify</groupId>
-    <artifactId>hify</artifactId>
+    <groupId>com.starry</groupId>
+    <artifactId>Starry</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <packaging>pom</packaging>
-    <name>hify</name>
-    <description>Hify 简化版内部 AI Agent 平台（模块化单体）</description>
+    <name>starry</name>
+    <description>Starry 简化版内部 AI Agent 平台（模块化单体）</description>
 
     <modules>
-        <module>hify-common</module>
-        <module>hify-provider</module>
-        <module>hify-mcp</module>
-        <module>hify-workflow</module>
-        <module>hify-knowledge</module>
-        <module>hify-agent</module>
-        <module>hify-chat</module>
-        <module>hify-app</module>
+        <module>starry-common</module>
+        <module>starry-provider</module>
+        <module>starry-mcp</module>
+        <module>starry-workflow</module>
+        <module>starry-knowledge</module>
+        <module>starry-agent</module>
+        <module>starry-chat</module>
+        <module>starry-app</module>
     </modules>
 
     <properties>
@@ -45,38 +45,38 @@
         <dependencies>
             <!-- ===== 内部模块 ===== -->
             <dependency>
-                <groupId>com.hify</groupId>
-                <artifactId>hify-common</artifactId>
+                <groupId>com.starry</groupId>
+                <artifactId>starry-common</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.hify</groupId>
-                <artifactId>hify-provider</artifactId>
+                <groupId>com.starry</groupId>
+                <artifactId>starry-provider</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.hify</groupId>
-                <artifactId>hify-agent</artifactId>
+                <groupId>com.starry</groupId>
+                <artifactId>starry-agent</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.hify</groupId>
-                <artifactId>hify-chat</artifactId>
+                <groupId>com.starry</groupId>
+                <artifactId>starry-chat</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.hify</groupId>
-                <artifactId>hify-mcp</artifactId>
+                <groupId>com.starry</groupId>
+                <artifactId>starry-mcp</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.hify</groupId>
-                <artifactId>hify-workflow</artifactId>
+                <groupId>com.starry</groupId>
+                <artifactId>starry-workflow</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.hify</groupId>
-                <artifactId>hify-knowledge</artifactId>
+                <groupId>com.starry</groupId>
+                <artifactId>starry-knowledge</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

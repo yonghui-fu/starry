@@ -7,27 +7,27 @@
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
-        <module name="hify-provider" />
-        <module name="hify-chat" />
-        <module name="hify-common" />
-        <module name="hify-knowledge" />
-        <module name="hify-mcp" />
-        <module name="hify-workflow" />
-        <module name="hify-app" />
-        <module name="hify-agent" />
+        <module name="starry-workflow" />
+        <module name="starry-agent" />
+        <module name="starry-mcp" />
+        <module name="starry-common" />
+        <module name="starry-knowledge" />
+        <module name="starry-chat" />
+        <module name="starry-app" />
+        <module name="starry-provider" />
       </profile>
     </annotationProcessing>
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
-      <module name="hify-agent" options="-parameters" />
-      <module name="hify-app" options="-parameters" />
-      <module name="hify-chat" options="-parameters" />
-      <module name="hify-common" options="-parameters" />
-      <module name="hify-knowledge" options="-parameters" />
-      <module name="hify-mcp" options="-parameters" />
-      <module name="hify-provider" options="-parameters" />
-      <module name="hify-workflow" options="-parameters" />
+      <module name="starry-agent" options="-parameters" />
+      <module name="starry-app" options="-parameters" />
+      <module name="starry-chat" options="-parameters" />
+      <module name="starry-common" options="-parameters" />
+      <module name="starry-knowledge" options="-parameters" />
+      <module name="starry-mcp" options="-parameters" />
+      <module name="starry-provider" options="-parameters" />
+      <module name="starry-workflow" options="-parameters" />
     </option>
   </component>
 </project>

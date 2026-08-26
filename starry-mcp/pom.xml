@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.starry</groupId>
+        <artifactId>Starry</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>starry-mcp</artifactId>
+    <name>starry-mcp</name>
+    <description>MCP 工具接入：接入外部 MCP 工具，供 Agent 与工作流调用</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.starry</groupId>
+            <artifactId>starry-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- MCP SDK（如 Spring AI MCP / modelcontextprotocol Java SDK）在实现阶段按需引入 -->
+    </dependencies>
+</project>

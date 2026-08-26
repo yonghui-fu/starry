@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-Hify 是一个简版的 AI Agent 开发平台（参考 Dify），可本地部署，面向团队内部小规模使用（20-50 人同时在线）。
+Starry 是一个简版的 AI Agent 开发平台（参考 Dify），可本地部署，面向团队内部小规模使用（20-50 人同时在线）。
 
 技术栈：Spring Boot 3.x + MyBatis-Plus + MySQL 8.x + Redis 7.x + pgvector
 前端：Vue 3 + TypeScript + Element Plus + Vite
@@ -19,17 +19,17 @@ Hify 是一个简版的 AI Agent 开发平台（参考 Dify），可本地部署
 mvn clean package -DskipTests
 
 # 后端运行（根目录）
-mvn -pl hify-app -am clean compile exec:java
+mvn -pl starry-app -am clean compile exec:java
 
 # 前端开发
-cd hify-web && npm run dev
+cd starry-web && npm run dev
 
 # 前端构建
-cd hify-web && npm run build
+cd starry-web && npm run build
 
 # 完整启动（本地开发）
-# 终端1: mvn -pl hify-app -am clean compile exec:java
-# 终端2: cd hify-web && npm run dev
+# 终端1: mvn -pl starry-app -am clean compile exec:java
+# 终端2: cd starry-web && npm run dev
 ```
 
 ---
@@ -38,26 +38,26 @@ cd hify-web && npm run build
 
 ### 模块划分
 ```
-hify/
-├── hify-app/            # 启动模块，Spring Boot Application
-├── hify-provider/       # 模型提供商管理
-├── hify-agent/          # Agent 管理与配置
-├── hify-chat/           # 对话引擎
-├── hify-mcp/            # MCP 工具管理与调用
-├── hify-workflow/       # 工作流编排与执行
-├── hify-knowledge/      # 知识库与 RAG
-├── hify-common/         # 公共模块（工具类、常量、异常、DTO 基类）
-├── hify-web/            # Vue 前端
+starry/
+├── starry-app/            # 启动模块，Spring Boot Application
+├── starry-provider/       # 模型提供商管理
+├── starry-agent/          # Agent 管理与配置
+├── starry-chat/           # 对话引擎
+├── starry-mcp/            # MCP 工具管理与调用
+├── starry-workflow/       # 工作流编排与执行
+├── starry-knowledge/      # 知识库与 RAG
+├── starry-common/         # 公共模块（工具类、常量、异常、DTO 基类）
+├── starry-web/            # Vue 前端
 └── deploy/              # Docker + K8s 部署配置
 ```
 
 ### 模块依赖关系
-- hify-chat → hify-agent, hify-provider（对话时读取 Agent 配置和模型配置）
-- hify-chat → hify-workflow（对话可能触发工作流）
-- hify-chat → hify-knowledge（对话可能走 RAG 检索）
-- hify-agent → hify-mcp（Agent 绑定工具）
-- 所有业务模块 → hify-common
-- hify-app → 所有业务模块（启动入口）
+- starry-chat → starry-agent, starry-provider（对话时读取 Agent 配置和模型配置）
+- starry-chat → starry-workflow（对话可能触发工作流）
+- starry-chat → starry-knowledge（对话可能走 RAG 检索）
+- starry-agent → starry-mcp（Agent 绑定工具）
+- 所有业务模块 → starry-common
+- starry-app → 所有业务模块（启动入口）
 
 ### 外部调用处理
 - LLM 调用使用独立线程池（llmExecutor），和业务请求隔离
@@ -82,7 +82,7 @@ hify/
 ### 后端模块内部结构
 每个业务模块统一结构：
 ```
-src/main/java/com/hify/{module}/
+src/main/java/com/starry/{module}/
 ├── controller/        # REST 接口，只做参数校验和调用 Service
 ├── service/           # 业务逻辑接口
 ├── service/impl/      # 业务逻辑实现
@@ -96,7 +96,7 @@ src/main/java/com/hify/{module}/
 
 ### 前端结构
 ```
-hify-web/src/
+starry-web/src/
 ├── api/               # 接口调用，按模块分文件
 ├── components/        # 公共组件
 ├── composables/       # 组合式函数
@@ -114,7 +114,7 @@ hify-web/src/
 - Controller 只做参数校验和调用 Service，不写业务逻辑
 - Service 处理所有业务逻辑
 - 跨模块调用走 Service 接口，不直接引用其他模块的 Mapper 或 Entity
-- 公共工具类、基类放 hify-common
+- 公共工具类、基类放 starry-common
 
 ---
 

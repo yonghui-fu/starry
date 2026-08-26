@@ -2,11 +2,11 @@
 
 # 目录定义
 BACKEND_DIR := $(shell pwd)
-FRONTEND_DIR := $(BACKEND_DIR)/hify-web
+FRONTEND_DIR := $(BACKEND_DIR)/starry-web
 PID_DIR := $(BACKEND_DIR)/.pids
 BACKEND_PID_FILE := $(PID_DIR)/backend.pid
 FRONTEND_PID_FILE := $(PID_DIR)/frontend.pid
-BACKEND_JAR := $(BACKEND_DIR)/hify-app/target/hify-app-*.jar
+BACKEND_JAR := $(BACKEND_DIR)/starry-app/target/starry-app-*.jar
 
 # 后端配置
 MYSQL_HOST ?= 192.168.1.102
@@ -17,7 +17,7 @@ HEALTH_URL := http://localhost:8080/api/v1/health
 MAX_WAIT := 60
 
 # 包名
-PACKAGE_NAME := hify-$(shell date +%Y%m%d%H%M%S)
+PACKAGE_NAME := starry-$(shell date +%Y%m%d%H%M%S)
 DIST_DIR := dist/$(PACKAGE_NAME)
 
 # 颜色输出
@@ -61,7 +61,7 @@ start-backend: check-mysql check-redis
 		$(call log_error,未找到 JAR 文件，请先执行 make build); \
 		exit 1; \
 	fi
-	@nohup java -jar $$JAR > $(BACKEND_DIR)/hify-app.log 2>&1 &
+	@nohup java -jar $$JAR > $(BACKEND_DIR)/starry-app.log 2>&1 &
 	@echo $$! > $(BACKEND_PID_FILE)
 	@$(call log_info,后端已启动，PID: $$(cat $(BACKEND_PID_FILE)))
 
@@ -140,7 +140,7 @@ clean:
 	@$(call log_info,清理构建产物...)
 	@cd $(BACKEND_DIR) && mvn clean -q
 	@cd $(FRONTEND_DIR) && rm -rf dist
-	@rm -rf $(BACKEND_DIR)/hify-app.log
+	@rm -rf $(BACKEND_DIR)/starry-app.log
 	@$(call log_info,清理完成)
 
 # 打包成可分发的 tar.gz

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.starry</groupId>
+        <artifactId>Starry</artifactId>
+        <version>0.0.1-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>starry-agent</artifactId>
+    <name>starry-agent</name>
+    <description>Agent 管理与配置：System Prompt、绑定模型与 MCP 工具</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.starry</groupId>
+            <artifactId>starry-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.starry</groupId>
+            <artifactId>starry-mcp</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.starry</groupId>
+            <artifactId>starry-provider</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+    </dependencies>
+</project>
