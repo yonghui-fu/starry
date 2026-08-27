@@ -9,6 +9,7 @@ import {
 import { getAgentList, type Agent } from '@/api/agent'
 import { ElMessage } from 'element-plus'
 import { useConfirm } from '@/composables/useConfirm'
+import { renderMarkdown } from '@/composables/useMarkdown'
 
 const { confirm } = useConfirm()
 
@@ -27,6 +28,10 @@ const selectedAgentId = ref<number | null>(null)
 const showNewSessionDlg = ref(false)
 const newSessionTitle = ref('')
 const messageListRef = ref<HTMLElement | null>(null)
+const isAtBottom = ref(true) // 滚动策略：是否在底部
+
+// assistant 消息的 HTML 缓存，避免重复渲染
+const assistantHtmlCache = ref<Map<number, string>>(new Map())
 
 // ── 左侧会话列表 ─────────────────────────────────────
 const loadSessions = async () => {
@@ -96,16 +101,28 @@ const handleArchiveSession = (session: ChatSessionVO) => {
 const loadMessages = async () => {
   if (!currentSessionId.value) return
   loadingMessages.value = true
+  assistantHtmlCache.value.clear()
   try {
     const result = await getMessageList(currentSessionId.value, { page: 1, pageSize: 100 })
     messages.value = result.list
+    isAtBottom.value = true
     scrollToBottom()
   } finally {
     loadingMessages.value = false
   }
 }
 
+// 监听滚动事件，判断是否在底部
+const onMessageScroll = () => {
+  if (!messageListRef.value) return
+  const { scrollTop, scrollHeight, clientHeight } = messageListRef.value
+  // 误差 50px 内视为在底部
+  isAtBottom.value = scrollHeight - scrollTop - clientHeight < 50
+}
+
+// 仅当在底部时才滚动
 const scrollToBottom = () => {
+  if (!isAtBottom.value) return
   nextTick(() => {
     if (messageListRef.value) {
       messageListRef.value.scrollTop = messageListRef.value.scrollHeight
@@ -167,10 +184,12 @@ const handleSend = async () => {
     currentSessionId.value,
     content,
     (chunk: SseChunk) => {
-      console.debug('[chat] chunk', JSON.stringify(chunk))
       if (chunk.errorMessage) {
         ElMessage.error(chunk.errorMessage)
         messages.value[assistantIndex].content = '⚠️ ' + chunk.errorMessage
+        messages.value[assistantIndex].finishReason = 'error'
+        // 错误时始终滚动，确保看到错误信息
+        isAtBottom.value = true
         scrollToBottom()
         sending.value = false
         return
@@ -180,7 +199,6 @@ const handleSend = async () => {
         messages.value[assistantIndex].tokens = chunk.completionTokens ?? 0
         sending.value = false
       } else if (chunk.content) {
-        console.debug('[chat] appending', chunk.content.length, 'chars, current total:', messages.value[assistantIndex].content.length)
         messages.value[assistantIndex].content += chunk.content
         scrollToBottom()
       }
@@ -217,7 +235,7 @@ onMounted(async () => {
           @click="handleSelectSession(session)"
         >
           <div class="session-info">
-            <span class="session-title">{{ session.title || `会话 ${session.id}` }}</span>
+            <span class="session-title">{{ (session.title || `会话 ${session.id}`).slice(0, 30) }}{{ (session.title || '').length > 30 ? '…' : '' }}</span>
             <span class="session-time">{{ session.createdAt?.slice(0, 16).replace('T', ' ') }}</span>
           </div>
           <el-dropdown trigger="click" @command="(cmd: string) => {
@@ -259,13 +277,20 @@ onMounted(async () => {
           </el-button>
         </div>
 
-        <div class="message-list" ref="messageListRef" v-loading="loadingMessages">
-          <div v-for="msg in messages" :key="msg.id" class="message-item" :class="msg.role">
+        <div class="message-list" ref="messageListRef" v-loading="loadingMessages" @scroll="onMessageScroll">
+          <div v-for="msg in messages" :key="msg.id" class="message-item" :class="[msg.role, msg.finishReason === 'error' ? 'error' : '']">
             <div class="message-bubble">
-              <div class="message-content">{{ msg.content }}</div>
+              <!-- 加载动画：内容为空且未结束 -->
+              <div v-if="msg.role === 'assistant' && !msg.content && !msg.finishReason" class="loading-dots">
+                <span></span><span></span><span></span>
+              </div>
+              <!-- 用户消息：纯文本 -->
+              <div v-else-if="msg.role === 'user'" class="message-content">{{ msg.content }}</div>
+              <!-- AI 消息：Markdown 渲染 -->
+              <div v-else-if="msg.role === 'assistant'" class="message-content" v-html="renderMarkdown(msg.content)"></div>
               <div class="message-meta" v-if="msg.tokens > 0 || msg.finishReason">
                 <span v-if="msg.tokens > 0">{{ msg.tokens }} tokens</span>
-                <span v-if="msg.finishReason"> · {{ msg.finishReason }}</span>
+                <span v-if="msg.finishReason && msg.finishReason !== 'error'"> · {{ msg.finishReason }}</span>
               </div>
             </div>
           </div>
@@ -491,10 +516,135 @@ onMounted(async () => {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
 
+/* 错误状态 */
+.message-item.error .message-bubble {
+  background: var(--el-color-danger-light-9, #fef0f0);
+  color: var(--el-color-danger, #f56c6c);
+  border-bottom-left-radius: 4px;
+}
+
+/* 加载动画 */
+.loading-dots {
+  display: flex;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.loading-dots span {
+  width: 6px;
+  height: 6px;
+  background: var(--el-text-color-secondary, #909399);
+  border-radius: 50%;
+  animation: loading-bounce 1.4s ease-in-out infinite;
+}
+
+.loading-dots span:nth-child(1) { animation-delay: 0s; }
+.loading-dots span:nth-child(2) { animation-delay: 0.2s; }
+.loading-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes loading-bounce {
+  0%, 80%, 100% {
+    transform: scale(0.6);
+    opacity: 0.5;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 .message-content {
   white-space: pre-wrap;
   word-break: break-word;
   font-size: 14px;
+}
+
+/* Markdown 渲染样式 */
+.message-content :deep(a) {
+  color: var(--el-color-primary, #409eff);
+  text-decoration: none;
+}
+
+.message-content :deep(a:hover) {
+  text-decoration: underline;
+}
+
+.message-content :deep(code) {
+  background: var(--el-fill-color-light, #f5f5f5);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: 'Fira Code', 'Consolas', monospace;
+}
+
+.message-content :deep(pre) {
+  background: #1e1e1e;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 8px 0;
+  overflow-x: auto;
+}
+
+.message-content :deep(pre code) {
+  background: transparent;
+  padding: 0;
+  color: #d4d4d4;
+  font-size: 13px;
+  line-height: 1.5;
+  font-family: 'Fira Code', 'Consolas', monospace;
+}
+
+.message-content :deep(ul),
+.message-content :deep(ol) {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.message-content :deep(li) {
+  margin: 4px 0;
+}
+
+.message-content :deep(blockquote) {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--el-border-color, #dcdfe6);
+  background: var(--el-fill-color-light, #f5f5f5);
+  border-radius: 0 4px 4px 0;
+}
+
+.message-content :deep(p) {
+  margin: 8px 0;
+}
+
+.message-content :deep(p:first-child) {
+  margin-top: 0;
+}
+
+.message-content :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.message-content :deep(table) {
+  border-collapse: collapse;
+  margin: 8px 0;
+  width: 100%;
+}
+
+.message-content :deep(th),
+.message-content :deep(td) {
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  padding: 6px 12px;
+  text-align: left;
+}
+
+.message-content :deep(th) {
+  background: var(--el-fill-color-light, #f5f5f5);
+}
+
+.message-content :deep(hr) {
+  border: none;
+  border-top: 1px solid var(--el-border-color, #dcdfe6);
+  margin: 12px 0;
 }
 
 .message-meta {

@@ -135,15 +135,50 @@ export interface SseChunk {
  * @param sessionId 会话 ID
  * @param content 消息内容
  * @param onChunk 每次收到增量文本或结束帧时的回调
+ * @param typewriterDelay 打字机效果每字符延迟(ms)，默认30。设为0则关闭。
  * @returns abort 函数，调用可取消请求
  */
 export const sendMessageStream = (
   sessionId: number,
   content: string,
-  onChunk: (chunk: SseChunk) => void
+  onChunk: (chunk: SseChunk) => void,
+  typewriterDelay: number = 30
 ): (() => void) => {
   const controller = new AbortController()
   const url = `/api/v1/chat/sessions/${sessionId}/messages`
+
+  // 打字机效果状态
+  let charQueue: string[] = []
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let finishReason: string | undefined
+  let completionTokens: number | undefined
+  let pendingDone = false
+
+  const flushChar = () => {
+    if (charQueue.length === 0) {
+      if (pendingDone) {
+        pendingDone = false
+        onChunk({ finishReason, completionTokens })
+      }
+      return
+    }
+    const char = charQueue.shift()!
+    onChunk({ content: char })
+    if (charQueue.length > 0 || pendingDone) {
+      timer = setTimeout(flushChar, typewriterDelay)
+    } else {
+      pendingDone = false
+      onChunk({ finishReason, completionTokens })
+    }
+  }
+
+  const stopTimer = () => {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+    charQueue = []
+  }
 
   fetch(url, {
     method: 'POST',
@@ -155,6 +190,7 @@ export const sendMessageStream = (
     .then(async (response) => {
       if (!response.ok) {
         const err = await response.json().catch(() => ({ message: response.statusText }))
+        stopTimer()
         onChunk({ errorMessage: err.message || '请求失败' })
         return
       }
@@ -171,26 +207,53 @@ export const sendMessageStream = (
         buffer = lines.pop() ?? ''
 
         for (const line of lines) {
-          // 支持 "data: {...}" 和 "data:{...}" 两种格式
           const DATA_PREFIX = 'data:'
           if (line.startsWith(DATA_PREFIX)) {
             const json = line.slice(DATA_PREFIX.length).trim()
             if (!json) continue
             try {
               const chunk: SseChunk = JSON.parse(json)
-              console.debug('[SSE] chunk', chunk)
-              onChunk(chunk)
-              if (chunk.finishReason) return
+              if (chunk.errorMessage) {
+                stopTimer()
+                onChunk(chunk)
+                return
+              }
+              if (chunk.finishReason) {
+                finishReason = chunk.finishReason
+                completionTokens = chunk.completionTokens
+                if (typewriterDelay > 0 && charQueue.length > 0) {
+                  pendingDone = true
+                } else {
+                  onChunk({ finishReason, completionTokens })
+                }
+                return
+              }
+              if (chunk.content) {
+                if (typewriterDelay > 0) {
+                  // 打字机效果：逐字加入队列
+                  charQueue.push(...chunk.content.split(''))
+                  if (timer === null) {
+                    timer = setTimeout(flushChar, typewriterDelay)
+                  }
+                } else {
+                  // 关闭打字机效果：直接透传
+                  onChunk(chunk)
+                }
+              }
             } catch (e) { console.warn('[SSE] parse error', line, e) }
           }
         }
       }
     })
     .catch((err) => {
+      stopTimer()
       if (err.name !== 'AbortError') {
         onChunk({ errorMessage: err.message || '网络错误' })
       }
     })
 
-  return () => controller.abort()
+  return () => {
+    stopTimer()
+    controller.abort()
+  }
 }
