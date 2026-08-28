@@ -125,15 +125,6 @@ public class ChatController {
     }
 
     /**
-     * 归档会话。
-     */
-    @PatchMapping("/sessions/{sessionId}/archive")
-    public Result<Void> archiveSession(@PathVariable Long sessionId) {
-        chatService.archiveSession(sessionId);
-        return Result.ok();
-    }
-
-    /**
      * 删除会话（软删除）。
      */
     @DeleteMapping("/sessions/{sessionId}")

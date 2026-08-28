@@ -9,6 +9,13 @@ spring:
     username: root
     password: Root@175926xy
 
+  # ===== PostgreSQL：向量数据库（pgvector） =====
+  datasource-pg:
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://localhost:5432/starry
+    username: root
+    password: Root@175926xy@
+
   # ===== Redis：缓存 + 对话上下文 =====
   data:
     redis:

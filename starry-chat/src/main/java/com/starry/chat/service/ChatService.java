@@ -58,11 +58,6 @@ public interface ChatService {
     ChatSessionVO updateSession(Long sessionId, String title);
 
     /**
-     * 归档会话。
-     */
-    void archiveSession(Long sessionId);
-
-    /**
      * 删除会话（软删除）。
      */
     void deleteSession(Long sessionId);

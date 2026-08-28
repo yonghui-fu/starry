@@ -87,6 +87,7 @@ CREATE TABLE agent (
     temperature       DECIMAL(3,2) NOT NULL DEFAULT 0.70 COMMENT '0.00~1.00',
     max_tokens        INT NOT NULL DEFAULT 2048,
     max_context_turns INT NOT NULL DEFAULT 10 COMMENT '保留最近几轮上下文',
+    knowledge_base_id BIGINT DEFAULT NULL COMMENT '绑定的知识库 ID',
     enabled           TINYINT NOT NULL DEFAULT 1,
     created_at        DATETIME NOT NULL,
     updated_at        DATETIME NOT NULL,
@@ -155,3 +156,34 @@ CREATE TABLE demo_item (
     INDEX idx_demo_item_deleted (deleted),
     INDEX idx_demo_item_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='示例表';
+
+-- ============================================
+-- knowledge_base (知识库)
+-- ============================================
+CREATE TABLE knowledge_base (
+    id          BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+    name        VARCHAR(100) NOT NULL COMMENT '知识库名称',
+    description VARCHAR(500) DEFAULT '' COMMENT '描述',
+    enabled     TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '0=禁用 1=启用',
+    deleted     TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '逻辑删除: 0=正常 1=删除',
+    created_at  DATETIME     NOT NULL COMMENT '创建时间',
+    updated_at  DATETIME     NOT NULL COMMENT '更新时间'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='知识库';
+
+-- ============================================
+-- document (文档)
+-- ============================================
+CREATE TABLE document (
+    id                BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+    knowledge_base_id BIGINT       NOT NULL COMMENT '所属知识库 ID',
+    name              VARCHAR(200) NOT NULL COMMENT '文档名称',
+    file_type         VARCHAR(20)  NOT NULL COMMENT '文件类型: txt / pdf / md',
+    file_size         BIGINT       NOT NULL COMMENT '文件大小(字节)',
+    status            VARCHAR(20)  NOT NULL DEFAULT 'PENDING' COMMENT '状态: PENDING / PROCESSING / DONE / FAILED',
+    error_message     VARCHAR(500) DEFAULT '' COMMENT '错误信息',
+    chunk_count       INT          NOT NULL DEFAULT 0 COMMENT '分段数量',
+    deleted           TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '逻辑删除: 0=正常 1=删除',
+    created_at        DATETIME     NOT NULL COMMENT '创建时间',
+    updated_at        DATETIME     NOT NULL COMMENT '更新时间',
+    INDEX idx_document_kb_id (knowledge_base_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='文档';

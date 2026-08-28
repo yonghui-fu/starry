@@ -10,6 +10,7 @@ export interface ChatSessionVO {
   title: string
   status: string
   createdAt: string
+  agentName?: string
 }
 
 /**
@@ -95,12 +96,6 @@ export const getSession = (sessionId: number) =>
  */
 export const updateSession = (sessionId: number, data: UpdateSessionRequest) =>
   put<ChatSessionVO>(`/v1/chat/sessions/${sessionId}`, data)
-
-/**
- * 归档会话
- */
-export const archiveSession = (sessionId: number) =>
-  post<void>(`/v1/chat/sessions/${sessionId}/archive`)
 
 /**
  * 删除会话（软删除）

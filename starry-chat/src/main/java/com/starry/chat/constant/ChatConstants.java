@@ -9,7 +9,6 @@ public final class ChatConstants {
 
     /** 会话状态 */
     public static final String STATUS_ACTIVE = "ACTIVE";
-    public static final String STATUS_ARCHIVED = "ARCHIVED";
 
     /** 消息角色 */
     public static final String ROLE_USER = "user";

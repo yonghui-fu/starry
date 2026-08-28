@@ -14,4 +14,5 @@ public class ChatSessionVO {
     private String title;
     private String status;
     private LocalDateTime createdAt;
+    private String agentName;
 }

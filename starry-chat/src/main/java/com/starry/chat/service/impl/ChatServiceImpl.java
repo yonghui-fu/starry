@@ -9,6 +9,7 @@ import com.starry.chat.constant.ChatConstants;
 import com.starry.chat.dto.ChatMessageVO;
 import com.starry.chat.dto.ChatSessionDetailVO;
 import com.starry.chat.dto.ChatSessionVO;
+import com.starry.chat.dto.SessionWithAgentName;
 import com.starry.chat.dto.SseChunk;
 import com.starry.chat.entity.ChatMessage;
 import com.starry.chat.entity.ChatSession;
@@ -80,17 +81,10 @@ public class ChatServiceImpl implements ChatService {
 
     @Override
     public PageResult<ChatSessionVO> pageSessions(Integer page, Integer pageSize) {
-        LambdaQueryWrapper<ChatSession> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(ChatSession::getDeleted, 0);
-        wrapper.orderByDesc(ChatSession::getCreatedAt);
-        Page<ChatSession> p = new Page<>(page, pageSize);
-        Page<ChatSession> result = chatSessionMapper.selectPage(p, wrapper);
-        return PageResult.of(
-                result.getRecords().stream().map(this::toVO).toList(),
-                result.getTotal(),
-                (int) result.getCurrent(),
-                (int) result.getSize()
-        );
+        // 使用 JOIN 查询获取 agentName（暂不支持分页，后续可优化）
+        var sessions = chatSessionMapper.selectSessionsWithAgentName();
+        var vos = sessions.stream().map(this::toVO).toList();
+        return PageResult.of(vos, (long) vos.size(), page, pageSize);
     }
 
     @Override
@@ -249,6 +243,14 @@ public class ChatServiceImpl implements ChatService {
                             assistantMsg.setLatencyMs((int) latency);
                             chatMessageMapper.insert(assistantMsg);
                             chatContextCache.append(sessionId, assistantMsg);
+
+                            // 如果是第一条消息且会话标题为空，自动设置为用户消息前30字
+                            if (session.getTitle() != null && session.getTitle().isEmpty()) {
+                                String autoTitle = content.length() > 30 ? content.substring(0, 30) + "…" : content;
+                                session.setTitle(autoTitle);
+                                chatSessionMapper.updateById(session);
+                            }
+
                             // 推送结束帧
                             try {
                                 emitter.send(SseChunk.done(
@@ -315,15 +317,6 @@ public class ChatServiceImpl implements ChatService {
 
     @Override
     @Transactional
-    public void archiveSession(Long sessionId) {
-        ChatSession session = getActiveSession(sessionId);
-        session.setStatus(ChatConstants.STATUS_ARCHIVED);
-        chatSessionMapper.updateById(session);
-        chatContextCache.clear(sessionId);
-    }
-
-    @Override
-    @Transactional
     public void deleteSession(Long sessionId) {
         ChatSession session = chatSessionMapper.selectById(sessionId);
         if (session == null || session.getDeleted() != 0) {
@@ -340,9 +333,6 @@ public class ChatServiceImpl implements ChatService {
         ChatSession session = chatSessionMapper.selectById(sessionId);
         if (session == null || session.getDeleted() != 0) {
             throw new BizException(ErrorCode.CHAT_SESSION_NOT_FOUND);
-        }
-        if (ChatConstants.STATUS_ARCHIVED.equals(session.getStatus())) {
-            throw new BizException(ErrorCode.CHAT_SESSION_ARCHIVED);
         }
         return session;
     }
@@ -377,6 +367,17 @@ public class ChatServiceImpl implements ChatService {
         // 当前用户输入
         messages.add(new ChatRequest.Message(ChatConstants.ROLE_USER, currentContent));
         return messages;
+    }
+
+    private ChatSessionVO toVO(SessionWithAgentName session) {
+        ChatSessionVO vo = new ChatSessionVO();
+        vo.setId(session.getId());
+        vo.setAgentId(session.getAgentId());
+        vo.setTitle(session.getTitle());
+        vo.setStatus(session.getStatus());
+        vo.setCreatedAt(session.getCreatedAt());
+        vo.setAgentName(session.getAgentName());
+        return vo;
     }
 
     private ChatSessionVO toVO(ChatSession session) {

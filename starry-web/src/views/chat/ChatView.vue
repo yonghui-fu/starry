@@ -2,14 +2,14 @@
 import { ref, nextTick, onMounted } from 'vue'
 import { Plus, ChatDotRound, Refresh, More } from '@element-plus/icons-vue'
 import {
-  getSessionList, createSession, deleteSession, archiveSession,
+  getSessionList, createSession, deleteSession,
   getMessageList, sendMessageStream,
   type ChatSessionVO, type ChatMessageVO, type SseChunk
 } from '@/api/chat'
 import { getAgentList, type Agent } from '@/api/agent'
 import { ElMessage } from 'element-plus'
 import { useConfirm } from '@/composables/useConfirm'
-import { renderMarkdown } from '@/composables/useMarkdown'
+import { renderMarkdown, renderMessageWithThink } from '@/composables/useMarkdown'
 
 const { confirm } = useConfirm()
 
@@ -84,17 +84,28 @@ const handleDeleteSession = (session: ChatSessionVO) => {
   }).catch(() => {})
 }
 
-const handleArchiveSession = (session: ChatSessionVO) => {
-  confirm(`确定归档会话「${session.title || session.id}」吗？`, async () => {
-    await archiveSession(session.id!)
-    sessions.value = sessions.value.filter(s => s.id !== session.id)
-    if (currentSessionId.value === session.id) {
-      currentSessionId.value = null
-      currentSession.value = null
-      messages.value = []
-    }
-    ElMessage.success('已归档')
-  }).catch(() => {})
+// ── 工具函数 ───────────────────────────────────────
+const formatRelativeTime = (dateStr: string): string => {
+  if (!dateStr) return ''
+  const date = new Date(dateStr)
+  const now = new Date()
+  const diff = now.getTime() - date.getTime()
+  const seconds = Math.floor(diff / 1000)
+  const minutes = Math.floor(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  const days = Math.floor(hours / 24)
+
+  if (days > 7) {
+    return date.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
+  } else if (days > 0) {
+    return `${days}天前`
+  } else if (hours > 0) {
+    return `${hours}小时前`
+  } else if (minutes > 0) {
+    return `${minutes}分钟前`
+  } else {
+    return '刚刚'
+  }
 }
 
 // ── 右侧消息区 ───────────────────────────────────────
@@ -198,6 +209,7 @@ const handleSend = async () => {
         messages.value[assistantIndex].finishReason = chunk.finishReason
         messages.value[assistantIndex].tokens = chunk.completionTokens ?? 0
         sending.value = false
+        loadSessions()
       } else if (chunk.content) {
         messages.value[assistantIndex].content += chunk.content
         scrollToBottom()
@@ -235,17 +247,16 @@ onMounted(async () => {
           @click="handleSelectSession(session)"
         >
           <div class="session-info">
-            <span class="session-title">{{ (session.title || `会话 ${session.id}`).slice(0, 30) }}{{ (session.title || '').length > 30 ? '…' : '' }}</span>
-            <span class="session-time">{{ session.createdAt?.slice(0, 16).replace('T', ' ') }}</span>
+            <span class="session-title">{{ session.agentName || '未知 Agent' }}</span>
+            <span class="session-summary">{{ (session.title || '暂无消息').slice(0, 30) }}{{ (session.title || '').length > 30 ? '…' : '' }}</span>
           </div>
+          <span class="session-time-badge">{{ formatRelativeTime(session.createdAt) }}</span>
           <el-dropdown trigger="click" @command="(cmd: string) => {
-            if (cmd === 'archive') handleArchiveSession(session)
             if (cmd === 'delete') handleDeleteSession(session)
           }">
             <el-icon class="more-icon" @click.stop><More /></el-icon>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="archive">归档</el-dropdown-item>
                 <el-dropdown-item command="delete" style="color: var(--el-color-danger)">删除</el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -286,8 +297,8 @@ onMounted(async () => {
               </div>
               <!-- 用户消息：纯文本 -->
               <div v-else-if="msg.role === 'user'" class="message-content">{{ msg.content }}</div>
-              <!-- AI 消息：Markdown 渲染 -->
-              <div v-else-if="msg.role === 'assistant'" class="message-content" v-html="renderMarkdown(msg.content)"></div>
+              <!-- AI 消息：Markdown + think 渲染 -->
+              <div v-else-if="msg.role === 'assistant'" class="message-content" v-html="renderMessageWithThink(msg.content)"></div>
               <div class="message-meta" v-if="msg.tokens > 0 || msg.finishReason">
                 <span v-if="msg.tokens > 0">{{ msg.tokens }} tokens</span>
                 <span v-if="msg.finishReason && msg.finishReason !== 'error'"> · {{ msg.finishReason }}</span>
@@ -372,13 +383,14 @@ onMounted(async () => {
 
 .session-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   padding: 10px 12px;
   border-radius: 8px;
   cursor: pointer;
   margin-bottom: 2px;
   transition: background 0.15s;
+  gap: 8px;
 }
 
 .session-item:hover {
@@ -389,10 +401,21 @@ onMounted(async () => {
   background: var(--el-color-primary-light-9, #ecf5ff);
 }
 
+.session-time-badge {
+  font-size: 11px;
+  color: var(--el-text-color-secondary, #909399);
+  min-width: 50px;
+  text-align: center;
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+
 .session-info {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  flex: 1;
+  min-width: 0;
 }
 
 .session-title {
@@ -401,11 +424,15 @@ onMounted(async () => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  color: var(--el-text-color-primary, #18181b);
 }
 
-.session-time {
+.session-summary {
   font-size: 12px;
   color: var(--el-text-color-secondary, #909399);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-top: 2px;
 }
 
@@ -415,6 +442,7 @@ onMounted(async () => {
   font-size: 14px;
   color: var(--el-text-color-secondary, #909399);
   transition: opacity 0.15s;
+  flex-shrink: 0;
 }
 
 .session-item:hover .more-icon {
@@ -655,6 +683,20 @@ onMounted(async () => {
 
 .message-item.user .message-meta {
   color: rgba(255, 255, 255, 0.75);
+}
+
+/* Think 标签样式 */
+.message-content :deep(.think-text) {
+  color: var(--el-text-color-secondary, #909399);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin-bottom: 8px;
+}
+
+.message-content :deep(.message-text) {
+  /* 正常消息文本 */
 }
 
 /* ── 输入区 ── */

@@ -42,7 +42,6 @@ public enum ErrorCode {
 
     // Chat 模块错误码（4000-4999）
     CHAT_SESSION_NOT_FOUND(4001, "会话不存在"),
-    CHAT_SESSION_ARCHIVED(4002, "会话已归档"),
     CHAT_MESSAGE_CONTENT_EMPTY(4003, "消息内容不能为空"),
     CHAT_LLM_CALL_FAILED(4004, "LLM 调用失败"),
     CHAT_STREAM_INTERRUPTED(4005, "流式响应被中断"),
