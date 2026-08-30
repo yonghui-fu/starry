@@ -13,6 +13,7 @@ export interface Agent {
   temperature: number
   maxTokens: number
   maxContextTurns: number
+  knowledgeBaseId?: number
   enabled: 0 | 1
   createdAt?: string
   updatedAt?: string
@@ -54,6 +55,7 @@ export interface AgentCreateDTO {
   temperature: number
   maxTokens: number
   maxContextTurns: number
+  knowledgeBaseId?: number
   enabled: 0 | 1
   toolIds?: number[]
 }
@@ -69,6 +71,7 @@ export interface AgentUpdateDTO {
   temperature: number
   maxTokens: number
   maxContextTurns: number
+  knowledgeBaseId?: number
   enabled: 0 | 1
 }
 

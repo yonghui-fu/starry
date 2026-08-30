@@ -114,3 +114,6 @@ secrets/
 *~
 tmp/
 temp/
+
+# Upload directory
+upload/

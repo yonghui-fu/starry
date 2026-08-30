@@ -30,7 +30,7 @@ import com.starry.provider.entity.Provider;
 import com.starry.provider.mapper.ModelConfigMapper;
 import com.starry.provider.mapper.ProviderMapper;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.tomcat.util.json.JSONParser;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,6 +65,8 @@ public class ChatServiceImpl implements ChatService {
     private ChatContextCache chatContextCache;
     @Autowired
     private Executor llmExecutor;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     // ── 会话管理 ─────────────────────────────────────────────
 
@@ -144,7 +146,9 @@ public class ChatServiceImpl implements ChatService {
 
         // 2. 取上下文
         List<ChatMessage> history = chatContextCache.load(sessionId, agent.getAgent().getMaxContextTurns());
-        List<ChatRequest.Message> messages = buildMessages(agent.getAgent().getSystemPrompt(), history, content);
+        List<ChatRequest.Message> messages = buildMessages(
+                agent.getAgent().getSystemPrompt(), history, content,
+                agent.getAgent().getKnowledgeBaseId(), provider, modelConfig);
 
         // 3. 调用 LLM
         ChatRequest request = new ChatRequest(
@@ -209,7 +213,8 @@ public class ChatServiceImpl implements ChatService {
             // 3. 取上下文
             List<ChatMessage> history = chatContextCache.load(sessionId, agent.getAgent().getMaxContextTurns());
             List<ChatRequest.Message> messages = buildMessages(
-                    agent.getAgent().getSystemPrompt(), history, content);
+                    agent.getAgent().getSystemPrompt(), history, content,
+                    agent.getAgent().getKnowledgeBaseId(), provider, modelConfig);
 
             // 4. 构造 LLM 请求
             ChatRequest request = new ChatRequest(
@@ -351,12 +356,23 @@ public class ChatServiceImpl implements ChatService {
 
     private List<ChatRequest.Message> buildMessages(String systemPrompt,
                                                      List<ChatMessage> history,
-                                                     String currentContent) {
+                                                     String currentContent,
+                                                     Long knowledgeBaseId,
+                                                     Provider provider,
+                                                     ModelConfig modelConfig) {
         List<ChatRequest.Message> messages = new ArrayList<>();
 
         // system prompt
-        if (systemPrompt != null && !systemPrompt.isBlank()) {
-            messages.add(new ChatRequest.Message(ChatConstants.ROLE_SYSTEM, systemPrompt));
+        String finalSystemPrompt = systemPrompt;
+        if (knowledgeBaseId != null && !currentContent.isBlank()) {
+            String ragContext = buildRagContext(currentContent, knowledgeBaseId, provider, modelConfig);
+            if (ragContext != null && !ragContext.isBlank()) {
+                finalSystemPrompt = systemPrompt == null ? ragContext : systemPrompt + "\n\n" + ragContext;
+            }
+        }
+
+        if (finalSystemPrompt != null && !finalSystemPrompt.isBlank()) {
+            messages.add(new ChatRequest.Message(ChatConstants.ROLE_SYSTEM, finalSystemPrompt));
         }
 
         // 历史消息（只取最近 maxContextTurns 轮，即 maxContextTurns*2 条）
@@ -367,6 +383,81 @@ public class ChatServiceImpl implements ChatService {
         // 当前用户输入
         messages.add(new ChatRequest.Message(ChatConstants.ROLE_USER, currentContent));
         return messages;
+    }
+
+    /**
+     * 构建 RAG 上下文：从知识库检索相关文档片段，拼入 system prompt。
+     *
+     * @param userMessage  用户当前消息（用于向量检索）
+     * @param knowledgeBaseId 知识库 ID
+     * @param provider     模型提供商
+     * @param modelConfig  模型配置
+     * @return RAG 上下文字符串，无可用结果时返回 null
+     */
+    private String buildRagContext(String userMessage,
+                                    Long knowledgeBaseId,
+                                    Provider provider,
+                                    ModelConfig modelConfig) {
+        try {
+            // 1. 向量化用户消息
+            List<float[]> embeddings = providerAdapterFactory.getAdapter(provider)
+                    .embed(List.of(userMessage), modelConfig.getModelId(), provider);
+            if (embeddings == null || embeddings.isEmpty() || embeddings.get(0) == null) {
+                return null;
+            }
+            float[] queryVec = embeddings.get(0);
+            String queryVectorStr = arrayToPgVector(queryVec);
+
+            // 2. pgvector 相似度查询：topK=3，过滤相似度 < 0.75
+            // 使用欧氏距离，转换为余弦相似度参考阈值（近似：欧氏距离越小相似度越高）
+            String sql = """
+                SELECT content,
+                       1 - (embedding <=> ?::vector) AS similarity
+                FROM document_chunk
+                WHERE knowledge_base_id = ? AND deleted = 0
+                ORDER BY embedding <=> ?::vector
+                LIMIT 3
+                """;
+            List<String> chunks = jdbcTemplate.query(sql, (rs, rowNum) -> {
+                        float similarity = rs.getFloat("similarity");
+                        if (similarity >= 0.75f) {
+                            return rs.getString("content");
+                        }
+                        return null;
+                    }, queryVectorStr, knowledgeBaseId, queryVectorStr)
+                    .stream()
+                    .filter(c -> c != null)
+                    .toList();
+
+            if (chunks.isEmpty()) {
+                return null;
+            }
+
+            StringBuilder sb = new StringBuilder();
+            sb.append("请基于以下参考资料回答用户问题。\n");
+            sb.append("如果资料中没有相关信息，直接说\"我没有找到相关资料\"，不要编造。\n\n");
+            sb.append("【参考资料】\n");
+            for (int i = 0; i < chunks.size(); i++) {
+                sb.append("[").append(i + 1).append("] ").append(chunks.get(i));
+                if (i < chunks.size() - 1) {
+                    sb.append("\n");
+                }
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            log.warn("[RAG] 检索失败 knowledgeBaseId={}: {}", knowledgeBaseId, e.getMessage());
+            return null;
+        }
+    }
+
+    private String arrayToPgVector(float[] vector) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < vector.length; i++) {
+            if (i > 0) sb.append(",");
+            sb.append(vector[i]);
+        }
+        sb.append("]");
+        return sb.toString();
     }
 
     private ChatSessionVO toVO(SessionWithAgentName session) {

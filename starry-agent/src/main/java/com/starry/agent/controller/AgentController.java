@@ -108,6 +108,7 @@ public class AgentController {
             java.math.BigDecimal temperature,
             @Min(1) Integer maxTokens,
             @Min(1) Integer maxContextTurns,
+            Long knowledgeBaseId,
             @Min(0) @Max(1) Integer enabled,
             List<Long> toolIds
     ) {
@@ -120,6 +121,7 @@ public class AgentController {
             agent.setTemperature(temperature);
             agent.setMaxTokens(maxTokens);
             agent.setMaxContextTurns(maxContextTurns);
+            agent.setKnowledgeBaseId(knowledgeBaseId);
             agent.setEnabled(enabled);
             return agent;
         }
@@ -133,6 +135,7 @@ public class AgentController {
             java.math.BigDecimal temperature,
             @Min(1) Integer maxTokens,
             @Min(1) Integer maxContextTurns,
+            Long knowledgeBaseId,
             @Min(0) @Max(1) Integer enabled
     ) {
         public Agent toEntity() {
@@ -144,6 +147,7 @@ public class AgentController {
             agent.setTemperature(temperature);
             agent.setMaxTokens(maxTokens);
             agent.setMaxContextTurns(maxContextTurns);
+            agent.setKnowledgeBaseId(knowledgeBaseId);
             agent.setEnabled(enabled);
             return agent;
         }

@@ -51,6 +51,11 @@ public class Agent extends BaseEntity {
     private Integer maxContextTurns;
 
     /**
+     * 绑定的知识库 ID
+     */
+    private Long knowledgeBaseId;
+
+    /**
      * 是否启用：0=禁用 1=启用
      */
     private Integer enabled;
