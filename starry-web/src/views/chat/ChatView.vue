@@ -9,7 +9,7 @@ import {
 import { getAgentList, type Agent } from '@/api/agent'
 import { ElMessage } from 'element-plus'
 import { useConfirm } from '@/composables/useConfirm'
-import { renderMarkdown, renderMessageWithThink } from '@/composables/useMarkdown'
+import { renderMessageWithThink } from '@/composables/useMarkdown'
 
 const { confirm } = useConfirm()
 

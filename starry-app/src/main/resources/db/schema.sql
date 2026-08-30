@@ -187,3 +187,18 @@ CREATE TABLE document (
     updated_at        DATETIME     NOT NULL COMMENT '更新时间',
     INDEX idx_document_kb_id (knowledge_base_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='文档';
+
+-- ============================================
+-- document_chunk (文档分块)
+-- ============================================
+CREATE TABLE document_chunk (
+    id                BIGSERIAL    PRIMARY KEY,
+    knowledge_base_id BIGINT       NOT NULL COMMENT '冗余，检索时免 JOIN',
+    document_id       BIGINT       NOT NULL COMMENT '所属文档 ID',
+    chunk_index       INT          NOT NULL COMMENT '分块序号',
+    content           TEXT         NOT NULL COMMENT '分块内容',
+    embedding         VECTOR(1536) NOT NULL COMMENT '向量化后的向量 (text-embedding-3-small)',
+    token_count       INT          NOT NULL DEFAULT 0 COMMENT '分块 token 数',
+    deleted           SMALLINT     NOT NULL DEFAULT 0 COMMENT '逻辑删除: 0=正常 1=删除',
+    created_at        TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='文档分块';

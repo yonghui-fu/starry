@@ -65,4 +65,19 @@ public interface ProviderAdapter {
      * @param onChunk  回调：deltaText 非空=文本块，finalResponse 非空=流结束
      */
     void streamChat(ChatRequest request, Provider provider, BiConsumer<String, ChatResponse> onChunk);
+
+    /**
+     * 文本向量化（Embedding）。
+     * 调用 /v1/embeddings 接口，返回 float 向量数组。
+     * 返回的数组顺序与输入文本列表顺序一一对应。
+     *
+     * @param texts    文本列表
+     * @param modelId  模型 ID
+     * @param provider 提供商实体
+     * @return 向量列表，每个元素对应输入文本的向量
+     */
+    default List<float[]> embed(List<String> texts, String modelId, Provider provider) {
+        // 默认走 OpenAI-compatible 路径，子类可覆盖
+        return new OpenAiAdapter().embed(texts, modelId, provider);
+    }
 }

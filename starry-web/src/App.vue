@@ -72,7 +72,8 @@ import {
   User,
   ChatDotRound,
   ArrowLeft,
-  ArrowRight
+  ArrowRight,
+  Document
 } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -81,6 +82,7 @@ const isCollapsed = ref(false)
 const menuItems = [
   { path: '/provider', label: '模型管理', icon: Setting, title: '模型管理' },
   { path: '/agent', label: 'Agent 管理', icon: User, title: 'Agent 管理' },
+  { path: '/knowledge-bases', label: '知识库', icon: Document, title: '知识库' },
   { path: '/chat', label: '对话', icon: ChatDotRound, title: '对话' }
 ]
 

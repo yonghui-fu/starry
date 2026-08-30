@@ -35,7 +35,7 @@ public class OpenAiAdapter implements ProviderAdapter {
 
     @Override
     public List<String> supportedTypes() {
-        return List.of("OPENAI", "OPENAI_COMPATIBLE");
+        return List.of("OPENAI");
     }
 
     @Override
@@ -63,7 +63,7 @@ public class OpenAiAdapter implements ProviderAdapter {
         }
     }
 
-    private String buildUrl(String baseUrl, String path) {
+    protected String buildUrl(String baseUrl, String path) {
         String base = baseUrl.trim();
         if (base.endsWith("/")) {
             base = base.substring(0, base.length() - 1);
@@ -237,7 +237,7 @@ public class OpenAiAdapter implements ProviderAdapter {
         }
     }
 
-    private Map<String, String> authHeaders(Provider provider) {
+    protected Map<String, String> authHeaders(Provider provider) {
         return Map.of(
                 "Authorization", "Bearer " + getApiKey(provider),
                 "Content-Type", "application/json"
@@ -271,7 +271,7 @@ public class OpenAiAdapter implements ProviderAdapter {
         return sb.toString();
     }
 
-    private String escapeJson(String s) {
+    protected String escapeJson(String s) {
         if (s == null) return "";
         return s.replace("\\", "\\\\")
                 .replace("\"", "\\\"")
@@ -332,5 +332,66 @@ public class OpenAiAdapter implements ProviderAdapter {
             log.warn("[OpenAI] stream parse error: {} | line: {}", e.getMessage(), line);
             return null;
         }
+    }
+
+    // ── Embedding 接口实现 ────────────────────────────────────
+
+    protected static final String EMBED_PATH = "/v1/embeddings";
+
+    @Override
+    public List<float[]> embed(List<String> texts, String modelId, Provider provider) {
+        String url = buildUrl(provider.getBaseUrl(), EMBED_PATH);
+        String body = buildEmbedBody(texts, modelId);
+        Map<String, String> headers = authHeaders(provider);
+
+        String response = llmHttpClient.post(url, headers, body);
+        return parseEmbedResponse(response, texts.size());
+    }
+
+    private String buildEmbedBody(List<String> texts, String modelId) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"model\":\"").append(escapeJson(modelId)).append("\",");
+        sb.append("\"input\":[");
+        for (int i = 0; i < texts.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append("\"").append(escapeJson(texts.get(i))).append("\"");
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    protected List<float[]> parseEmbedResponse(String response, int inputSize) {
+        List<float[]> result = new ArrayList<>();
+        try {
+            JsonNode root = objectMapper.readTree(response);
+            JsonNode data = root.path("data");
+            if (data == null || !data.isArray()) {
+                throw new RuntimeException("embedding 响应中缺少 data 字段");
+            }
+
+            // 按 index 字段排序，确保顺序与输入文本一致
+            List<JsonNode> sorted = new ArrayList<>();
+            data.forEach(sorted::add);
+            sorted.sort((a, b) -> Integer.compare(
+                    a.path("index").asInt(0),
+                    b.path("index").asInt(0)
+            ));
+
+            for (JsonNode node : sorted) {
+                JsonNode embedding = node.path("embedding");
+                if (embedding == null || !embedding.isArray()) {
+                    throw new RuntimeException("embedding 响应中缺少 embedding 向量数组");
+                }
+                float[] vec = new float[embedding.size()];
+                for (int i = 0; i < embedding.size(); i++) {
+                    vec[i] = (float) embedding.get(i).asDouble();
+                }
+                result.add(vec);
+            }
+        } catch (Exception e) {
+            log.error("[OpenAI] failed to parse embed response: {}", e.getMessage());
+            throw new RuntimeException("解析 embedding 响应失败: " + e.getMessage(), e);
+        }
+        return result;
     }
 }

@@ -20,6 +20,10 @@
             <artifactId>starry-common</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.starry</groupId>
+            <artifactId>starry-provider</artifactId>
+        </dependency>
+        <dependency>
             <groupId>com.pgvector</groupId>
             <artifactId>pgvector</artifactId>
         </dependency>
@@ -32,9 +36,19 @@
             <artifactId>resilience4j-spring-boot3</artifactId>
         </dependency>
         <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>3.0.1</version>
+        </dependency>
+        <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>com.knuddels</groupId>
+            <artifactId>jtokkit</artifactId>
+            <version>1.1.0</version>
         </dependency>
     </dependencies>
 </project>

@@ -47,4 +47,21 @@ public class ThreadPoolConfig {
         executor.initialize();
         return executor;
     }
+
+    /**
+     * 文档处理线程池
+     * 核心2，最大4，队列100，线程名前缀 doc-
+     * 用于文档异步解析、向量化等处理任务
+     */
+    @Bean("docExecutor")
+    public Executor docExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("doc-");
+        executor.setKeepAliveSeconds(60);
+        executor.initialize();
+        return executor;
+    }
 }

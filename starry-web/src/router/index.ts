@@ -21,6 +21,16 @@ const router = createRouter({
       path: '/chat',
       name: 'Chat',
       component: () => import('@/views/chat/ChatView.vue')
+    },
+    {
+      path: '/knowledge-bases',
+      name: 'KnowledgeBase',
+      component: () => import('@/views/knowledge/KnowledgeList.vue')
+    },
+    {
+      path: '/knowledge-bases/:kbId/documents',
+      name: 'DocumentList',
+      component: () => import('@/views/knowledge/DocumentList.vue')
     }
   ]
 })

@@ -45,7 +45,12 @@ public enum ErrorCode {
     CHAT_MESSAGE_CONTENT_EMPTY(4003, "消息内容不能为空"),
     CHAT_LLM_CALL_FAILED(4004, "LLM 调用失败"),
     CHAT_STREAM_INTERRUPTED(4005, "流式响应被中断"),
-    CHAT_CONTEXT_BUILD_FAILED(4006, "上下文构建失败");
+    CHAT_CONTEXT_BUILD_FAILED(4006, "上下文构建失败"),
+
+    // Knowledge 模块错误码（7000-7999）
+    KNOWLEDGE_NOT_FOUND(7001, "知识库不存在"),
+    KNOWLEDGE_NAME_DUPLICATE(7002, "知识库名称已存在"),
+    KNOWLEDGE_DOCUMENT_NOT_FOUND(7003, "文档不存在");
 
     private final int code;
     private final String message;

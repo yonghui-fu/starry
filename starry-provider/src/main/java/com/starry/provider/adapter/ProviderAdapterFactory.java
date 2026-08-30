@@ -69,4 +69,16 @@ public class ProviderAdapterFactory {
     public ConnectionTestVO testConnection(Provider provider, OkHttpClient httpClient) {
         return getAdapter(provider).testConnection(provider, httpClient);
     }
+
+    /**
+     * 调用提供商的文本向量化接口。
+     *
+     * @param texts    文本列表
+     * @param modelId  模型 ID
+     * @param provider 提供商实体
+     * @return 向量列表，顺序与输入文本一致
+     */
+    public List<float[]> embed(List<String> texts, String modelId, Provider provider) {
+        return getAdapter(provider).embed(texts, modelId, provider);
+    }
 }
