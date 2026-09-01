@@ -56,6 +56,11 @@ public class Agent extends BaseEntity {
     private Long knowledgeBaseId;
 
     /**
+     * 绑定的工作流 ID
+     */
+    private Long workflowId;
+
+    /**
      * 是否启用：0=禁用 1=启用
      */
     private Integer enabled;

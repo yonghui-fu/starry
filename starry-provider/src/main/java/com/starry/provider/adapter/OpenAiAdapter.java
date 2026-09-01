@@ -267,6 +267,10 @@ public class OpenAiAdapter implements ProviderAdapter {
         if (stream) {
             sb.append(",\"stream\":true");
         }
+        // minimax不返回think
+        sb.append(",\"thinking\": {\n" +
+                "    \"type\": \"disabled\"\n" +
+                "  }");
         sb.append("}");
         return sb.toString();
     }

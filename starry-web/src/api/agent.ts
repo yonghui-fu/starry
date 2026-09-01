@@ -14,6 +14,7 @@ export interface Agent {
   maxTokens: number
   maxContextTurns: number
   knowledgeBaseId?: number
+  workflowId?: number
   enabled: 0 | 1
   createdAt?: string
   updatedAt?: string
@@ -56,6 +57,7 @@ export interface AgentCreateDTO {
   maxTokens: number
   maxContextTurns: number
   knowledgeBaseId?: number
+  workflowId?: number
   enabled: 0 | 1
   toolIds?: number[]
 }
@@ -72,6 +74,7 @@ export interface AgentUpdateDTO {
   maxTokens: number
   maxContextTurns: number
   knowledgeBaseId?: number
+  workflowId?: number
   enabled: 0 | 1
 }
 

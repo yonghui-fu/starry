@@ -193,6 +193,60 @@ public class DocumentServiceImpl implements DocumentService {
         pgJdbcTemplate.update(sql, id);
     }
 
+    @Override
+    public String search(Long knowledgeBaseId, String query, Integer topK) {
+        if (topK == null || topK <= 0) {
+            topK = 3;
+        }
+
+        // 1. 获取 embedding 模型
+        ModelConfig embeddingModel = findEmbeddingModel();
+        if (embeddingModel == null) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "未配置向量化模型");
+        }
+
+        Provider provider = providerMapper.selectById(embeddingModel.getProviderId());
+        if (provider == null || provider.getEnabled() != 1) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "向量化模型对应的提供商未启用或不存在");
+        }
+
+        // 2. 向量化查询文本
+        List<float[]> vectors = providerAdapterFactory.embed(List.of(query), embeddingModel.getModelId(), provider);
+        if (vectors.isEmpty() || vectors.get(0) == null) {
+            return "";
+        }
+        String queryVectorStr = arrayToPgVector(vectors.get(0));
+
+        // 3. pgvector 相似度查询，过滤相似度 < 0.75
+        String sql = """
+            SELECT content,
+                   1 - (embedding <=> ?::vector) AS similarity
+            FROM document_chunk
+            WHERE knowledge_base_id = ? AND deleted = 0
+            ORDER BY embedding <=> ?::vector
+            LIMIT ?
+            """;
+        List<String> chunks = pgJdbcTemplate.query(sql, (rs, rowNum) -> {
+                    float similarity = rs.getFloat("similarity");
+                    if (similarity >= 0.75f) {
+                        return rs.getString("content");
+                    }
+                    return null;
+                }, queryVectorStr, knowledgeBaseId, queryVectorStr, topK)
+                .stream()
+                .filter(c -> c != null)
+                .toList();
+
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < chunks.size(); i++) {
+            sb.append("[").append(i + 1).append("] ").append(chunks.get(i));
+            if (i < chunks.size() - 1) {
+                sb.append("\n");
+            }
+        }
+        return sb.toString();
+    }
+
     // ══════════════════════════════════════════════════════
     // 管线入口（异步）
     // ══════════════════════════════════════════════════════

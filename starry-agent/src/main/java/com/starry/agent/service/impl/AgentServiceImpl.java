@@ -13,6 +13,8 @@ import com.starry.common.exception.BizException;
 import com.starry.common.exception.ErrorCode;
 import com.starry.provider.entity.ModelConfig;
 import com.starry.provider.mapper.ModelConfigMapper;
+import com.starry.workflow.entity.Workflow;
+import com.starry.workflow.mapper.WorkflowMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
@@ -37,6 +39,8 @@ public class AgentServiceImpl implements AgentService {
     AgentToolMapper agentToolMapper;
     @Autowired
     ModelConfigMapper modelConfigMapper;
+    @Autowired
+    WorkflowMapper workflowMapper;
 
     @Override
     @Transactional
@@ -47,6 +51,9 @@ public class AgentServiceImpl implements AgentService {
 
         // 校验模型配置存在
         checkModelConfigExists(agent.getModelConfigId());
+
+        // 校验工作流存在（可选）
+        checkWorkflowExists(agent.getWorkflowId());
 
         agentMapper.insert(agent);
 
@@ -129,6 +136,9 @@ public class AgentServiceImpl implements AgentService {
         // 校验模型配置存在
         checkModelConfigExists(agent.getModelConfigId());
 
+        // 校验工作流存在（可选）
+        checkWorkflowExists(agent.getWorkflowId());
+
         agent.setId(id);
         agentMapper.updateById(agent);
         return agentMapper.selectById(id);
@@ -207,6 +217,16 @@ public class AgentServiceImpl implements AgentService {
         ModelConfig modelConfig = modelConfigMapper.selectById(modelConfigId);
         if (modelConfig == null || modelConfig.getDeleted() != 0) {
             throw new BizException(ErrorCode.AGENT_MODEL_CONFIG_NOT_FOUND);
+        }
+    }
+
+    private void checkWorkflowExists(Long workflowId) {
+        if (workflowId == null) {
+            return;
+        }
+        Workflow workflow = workflowMapper.selectById(workflowId);
+        if (workflow == null || workflow.getDeleted() != 0) {
+            throw new BizException(ErrorCode.WORKFLOW_NOT_FOUND);
         }
     }
 

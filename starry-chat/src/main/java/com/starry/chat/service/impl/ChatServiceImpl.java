@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.starry.agent.dto.AgentDetailDTO;
 import com.starry.agent.service.AgentService;
+import com.starry.workflow.engine.WorkflowEngine;
 import com.starry.chat.cache.ChatContextCache;
 import com.starry.chat.constant.ChatConstants;
 import com.starry.chat.dto.ChatMessageVO;
@@ -63,6 +64,8 @@ public class ChatServiceImpl implements ChatService {
     private ProviderAdapterFactory providerAdapterFactory;
     @Autowired
     private ChatContextCache chatContextCache;
+    @Autowired
+    private WorkflowEngine workflowEngine;
     @Autowired
     private Executor llmExecutor;
     @Autowired
@@ -203,20 +206,26 @@ public class ChatServiceImpl implements ChatService {
             // 1. 校验会话
             ChatSession session = getActiveSession(sessionId);
             AgentDetailDTO agent = agentService.getById(session.getAgentId());
+
+
+            // 3. 检查是否绑定工作流
+            if (agent.getAgent().getWorkflowId() != null) {
+                doWorkflowStream(sessionId, content, agent, emitter);
+                return;
+            }
+
+            // 4. 加载模型配置
             ModelConfig modelConfig = modelConfigMapper.selectById(agent.getAgent().getModelConfigId());
             Provider provider = providerMapper.selectById(modelConfig.getProviderId());
 
-            // 2. 写 user 消息（INSERT MySQL + RPUSH Redis）
-            ChatMessage userMsg = buildAndInsertUserMsg(sessionId, content);
-            chatContextCache.append(sessionId, userMsg);
-
-            // 3. 取上下文
+            // 5. 取上下文
             List<ChatMessage> history = chatContextCache.load(sessionId, agent.getAgent().getMaxContextTurns());
+
             List<ChatRequest.Message> messages = buildMessages(
                     agent.getAgent().getSystemPrompt(), history, content,
                     agent.getAgent().getKnowledgeBaseId(), provider, modelConfig);
 
-            // 4. 构造 LLM 请求
+            // 5. 构造 LLM 请求
             ChatRequest request = new ChatRequest(
                     modelConfig.getModelId(),
                     messages,
@@ -228,7 +237,7 @@ public class ChatServiceImpl implements ChatService {
             StringBuilder fullContent = new StringBuilder();
             long startTime = System.currentTimeMillis();
 
-            // 5. 流式调用
+            // 5. 流式调用 LLM
             providerAdapterFactory.getAdapter(provider).streamChat(
                     request,
                     provider,
@@ -281,6 +290,10 @@ public class ChatServiceImpl implements ChatService {
                     }
             );
 
+            // 2. 写 user 消息
+            ChatMessage userMsg = buildAndInsertUserMsg(sessionId, content);
+            chatContextCache.append(sessionId, userMsg);
+
         } catch (BizException e) {
             try {
                 emitter.send(SseChunk.error(e.getMessage()));
@@ -302,6 +315,75 @@ public class ChatServiceImpl implements ChatService {
                 emitter.completeWithError(e);
             } catch (Exception ex) {
                 log.warn("[doStreamChat] unexpected error send failed sessionId={}", sessionId);
+            }
+        }
+    }
+
+    // ── 工作流执行 ───────────────────────────────────────────
+
+    /**
+     * 工作流流式处理。
+     * 在 llmExecutor 线程中执行，通过 SseEmitter 推送结果。
+     */
+    private void doWorkflowStream(Long sessionId, String userContent,
+                                  AgentDetailDTO agent, SseEmitter emitter) {
+        try {
+            long startTime = System.currentTimeMillis();
+
+            // 执行业务工作流，获取文本结果
+            var run = workflowEngine.execute(agent.getAgent().getWorkflowId(), userContent);
+            String result = "";
+            if (run.getOutput() != null && run.getOutput() instanceof java.util.Map) {
+                Object out = ((java.util.Map<?, ?>) run.getOutput()).get("result");
+                result = out != null ? out.toString() : "";
+            }
+
+            long latency = System.currentTimeMillis() - startTime;
+
+            // 写 assistant 消息
+            ChatMessage assistantMsg = new ChatMessage();
+            assistantMsg.setSessionId(sessionId);
+            assistantMsg.setRole(ChatConstants.ROLE_ASSISTANT);
+            assistantMsg.setContent(result);
+            assistantMsg.setTokens(0);
+            assistantMsg.setFinishReason("STOP");
+            assistantMsg.setLatencyMs((int) latency);
+            chatMessageMapper.insert(assistantMsg);
+            chatContextCache.append(sessionId, assistantMsg);
+
+            // 自动设置会话标题
+            if (sessionId != null) {
+                ChatSession session = chatSessionMapper.selectById(sessionId);
+                if (session != null && session.getTitle() != null && session.getTitle().isEmpty()) {
+                    String autoTitle = userContent.length() > 30 ? userContent.substring(0, 30) + "…" : userContent;
+                    session.setTitle(autoTitle);
+                    chatSessionMapper.updateById(session);
+                }
+            }
+
+            // 推送结果文本（作为增量帧）
+            if (!result.isEmpty()) {
+                emitter.send(SseChunk.delta(result));
+            }
+
+            // 推送结束帧
+            emitter.send(SseChunk.done("STOP", 0));
+            emitter.complete();
+
+        } catch (BizException e) {
+            try {
+                emitter.send(SseChunk.error("工作流执行失败: " + e.getMessage()));
+                emitter.complete();
+            } catch (Exception ex) {
+                log.warn("[doWorkflowStream] error send failed sessionId={}", sessionId);
+            }
+        } catch (Exception e) {
+            log.error("[doWorkflowStream] unexpected error sessionId={}: {}", sessionId, e.getMessage(), e);
+            try {
+                emitter.send(SseChunk.error("系统内部错误: " + e.getMessage()));
+                emitter.complete();
+            } catch (Exception ex) {
+                log.warn("[doWorkflowStream] error send failed sessionId={}", sessionId);
             }
         }
     }

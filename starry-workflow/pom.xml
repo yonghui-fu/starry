@@ -20,9 +20,22 @@
             <artifactId>starry-common</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.starry</groupId>
+            <artifactId>starry-provider</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.starry</groupId>
+            <artifactId>starry-knowledge</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

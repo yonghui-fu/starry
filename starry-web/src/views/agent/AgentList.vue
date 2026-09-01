@@ -4,6 +4,7 @@ import { Plus } from '@element-plus/icons-vue'
 import { getAgentList, getAgentDetail, createAgent, updateAgent, deleteAgent, type Agent, type AgentDetailDTO, type AgentCreateDTO, type AgentUpdateDTO } from '@/api/agent'
 import { getProviderList } from '@/api/provider'
 import { getKnowledgeBaseList } from '@/api/knowledge'
+import { getWorkflowList } from '@/api/workflow'
 import { ElMessage } from 'element-plus'
 import StarryTable from '@/components/StarryTable.vue'
 import StarryFormDialog from '@/components/StarryFormDialog.vue'
@@ -19,6 +20,7 @@ const currentAgentTools = ref<AgentDetailDTO['tools']>([])
 const editingAgent = ref<AgentCreateDTO | undefined>()
 const modelConfigOptions = ref<{ label: string; value: number }[]>([])
 const knowledgeBaseOptions = ref<{ label: string; value: number }[]>([])
+const workflowOptions = ref<{ label: string; value: number }[]>([])
 
 const { confirm } = useConfirm()
 
@@ -64,6 +66,18 @@ const loadKnowledgeBaseOptions = async () => {
   }
 }
 
+const loadWorkflowOptions = async () => {
+  try {
+    const result = await getWorkflowList({ page: 1, pageSize: 100 })
+    workflowOptions.value = result.list.map((w: any) => ({
+      label: w.name,
+      value: w.id
+    }))
+  } catch {
+    workflowOptions.value = []
+  }
+}
+
 const handleEdit = async (row: Agent) => {
   editingAgentId.value = row.id
   editingAgent.value = {
@@ -75,6 +89,7 @@ const handleEdit = async (row: Agent) => {
     maxTokens: row.maxTokens,
     maxContextTurns: row.maxContextTurns,
     knowledgeBaseId: row.knowledgeBaseId,
+    workflowId: row.workflowId,
     enabled: row.enabled
   }
   dialogVisible.value = true
@@ -92,6 +107,7 @@ const handleAdd = () => {
     maxTokens: 2048,
     maxContextTurns: 10,
     knowledgeBaseId: undefined,
+    workflowId: undefined,
     enabled: 1
   }
   dialogVisible.value = true
@@ -127,6 +143,7 @@ const handleSubmit = async (data: any) => {
     maxTokens: data.maxTokens ?? 2048,
     maxContextTurns: data.maxContextTurns ?? 10,
     knowledgeBaseId: data.knowledgeBaseId,
+    workflowId: data.workflowId,
     enabled: data.enabled ?? 1
   }
 
@@ -220,6 +237,22 @@ const handleSubmit = async (data: any) => {
           >
             <el-option
               v-for="opt in knowledgeBaseOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="工作流" prop="workflowId">
+          <el-select
+            v-model="form.workflowId"
+            placeholder="可选，绑定工作流"
+            style="width: 100%"
+            clearable
+            @focus="loadWorkflowOptions"
+          >
+            <el-option
+              v-for="opt in workflowOptions"
               :key="opt.value"
               :label="opt.label"
               :value="opt.value"

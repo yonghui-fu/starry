@@ -47,6 +47,10 @@ public enum ErrorCode {
     CHAT_STREAM_INTERRUPTED(4005, "流式响应被中断"),
     CHAT_CONTEXT_BUILD_FAILED(4006, "上下文构建失败"),
 
+    // Workflow 模块错误码（6000-6999）
+    WORKFLOW_NOT_FOUND(6001, "工作流不存在"),
+    WORKFLOW_NAME_DUPLICATE(6002, "工作流名称已存在"),
+
     // Knowledge 模块错误码（7000-7999）
     KNOWLEDGE_NOT_FOUND(7001, "知识库不存在"),
     KNOWLEDGE_NAME_DUPLICATE(7002, "知识库名称已存在"),

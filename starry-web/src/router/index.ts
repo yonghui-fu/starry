@@ -31,6 +31,21 @@ const router = createRouter({
       path: '/knowledge-bases/:kbId/documents',
       name: 'DocumentList',
       component: () => import('@/views/knowledge/DocumentList.vue')
+    },
+    {
+      path: '/workflows',
+      name: 'WorkflowList',
+      component: () => import('@/views/workflow/WorkflowList.vue')
+    },
+    {
+      path: '/workflows/create',
+      name: 'WorkflowCreate',
+      component: () => import('@/views/workflow/WorkflowCreate.vue')
+    },
+    {
+      path: '/workflows/edit/:id',
+      name: 'WorkflowEdit',
+      component: () => import('@/views/workflow/WorkflowEdit.vue')
     }
   ]
 })

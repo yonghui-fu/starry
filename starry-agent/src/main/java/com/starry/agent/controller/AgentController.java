@@ -109,6 +109,7 @@ public class AgentController {
             @Min(1) Integer maxTokens,
             @Min(1) Integer maxContextTurns,
             Long knowledgeBaseId,
+            Long workflowId,
             @Min(0) @Max(1) Integer enabled,
             List<Long> toolIds
     ) {
@@ -122,6 +123,7 @@ public class AgentController {
             agent.setMaxTokens(maxTokens);
             agent.setMaxContextTurns(maxContextTurns);
             agent.setKnowledgeBaseId(knowledgeBaseId);
+            agent.setWorkflowId(workflowId);
             agent.setEnabled(enabled);
             return agent;
         }
@@ -136,6 +138,7 @@ public class AgentController {
             @Min(1) Integer maxTokens,
             @Min(1) Integer maxContextTurns,
             Long knowledgeBaseId,
+            Long workflowId,
             @Min(0) @Max(1) Integer enabled
     ) {
         public Agent toEntity() {
@@ -148,6 +151,7 @@ public class AgentController {
             agent.setMaxTokens(maxTokens);
             agent.setMaxContextTurns(maxContextTurns);
             agent.setKnowledgeBaseId(knowledgeBaseId);
+            agent.setWorkflowId(workflowId);
             agent.setEnabled(enabled);
             return agent;
         }

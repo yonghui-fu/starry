@@ -88,6 +88,7 @@ CREATE TABLE agent (
     max_tokens        INT NOT NULL DEFAULT 2048,
     max_context_turns INT NOT NULL DEFAULT 10 COMMENT '保留最近几轮上下文',
     knowledge_base_id BIGINT DEFAULT NULL COMMENT '绑定的知识库 ID',
+    workflow_id       BIGINT DEFAULT NULL COMMENT '绑定的工作流 ID',
     enabled           TINYINT NOT NULL DEFAULT 1,
     created_at        DATETIME NOT NULL,
     updated_at        DATETIME NOT NULL,
@@ -202,3 +203,92 @@ CREATE TABLE document_chunk (
     deleted           SMALLINT     NOT NULL DEFAULT 0 COMMENT '逻辑删除: 0=正常 1=删除',
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='文档分块';
+
+-- ============================================
+-- workflow (工作流)
+-- ============================================
+CREATE TABLE workflow (
+    id          BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+    name        VARCHAR(100) NOT NULL COMMENT '工作流名称',
+    description VARCHAR(500) DEFAULT '' COMMENT '描述',
+    status      VARCHAR(20) NOT NULL DEFAULT 'DRAFT' COMMENT '状态: DRAFT / PUBLISHED',
+    deleted     TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除: 0=正常 1=删除',
+    created_at  DATETIME     NOT NULL COMMENT '创建时间',
+    updated_at  DATETIME     NOT NULL COMMENT '更新时间',
+    INDEX idx_workflow_deleted (deleted),
+    INDEX idx_workflow_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作流';
+
+-- ============================================
+-- workflow_node (工作流节点)
+-- ============================================
+CREATE TABLE workflow_node (
+    id          BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+    workflow_id BIGINT       NOT NULL COMMENT '所属工作流 ID',
+    node_key    VARCHAR(100) NOT NULL COMMENT '节点唯一标识',
+    type        VARCHAR(50)  NOT NULL COMMENT '节点类型',
+    name        VARCHAR(100) NOT NULL DEFAULT '' COMMENT '节点名称',
+    config      JSON         COMMENT '节点配置 JSON',
+    deleted     TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除: 0=正常 1=删除',
+    created_at  DATETIME     NOT NULL COMMENT '创建时间',
+    updated_at  DATETIME     NOT NULL COMMENT '更新时间',
+    INDEX idx_workflow_node_workflow_id (workflow_id),
+    INDEX idx_workflow_node_deleted (deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作流节点';
+
+-- ============================================
+-- workflow_edge (工作流连线)
+-- ============================================
+CREATE TABLE workflow_edge (
+    id              BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+    workflow_id     BIGINT       NOT NULL COMMENT '所属工作流 ID',
+    source_node_key VARCHAR(100) NOT NULL COMMENT '源节点 key',
+    target_node_key VARCHAR(100) NOT NULL COMMENT '目标节点 key',
+    condition_expr  VARCHAR(500) DEFAULT NULL COMMENT '条件表达式',
+    deleted         TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除: 0=正常 1=删除',
+    created_at      DATETIME     NOT NULL COMMENT '创建时间',
+    updated_at      DATETIME     NOT NULL COMMENT '更新时间',
+    INDEX idx_workflow_edge_workflow_id (workflow_id),
+    INDEX idx_workflow_edge_deleted (deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作流连线';
+
+-- ============================================
+-- workflow_run (工作流执行记录)
+-- ============================================
+CREATE TABLE workflow_run (
+    id          BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+    workflow_id BIGINT       NOT NULL COMMENT '所属工作流 ID',
+    status      VARCHAR(20) NOT NULL DEFAULT 'RUNNING' COMMENT '状态: RUNNING / SUCCESS / FAILED',
+    input       JSON COMMENT '输入参数 JSON',
+    output      JSON COMMENT '输出结果 JSON',
+    error       VARCHAR(500) COMMENT '错误信息',
+    elapsed_ms  INT COMMENT '执行耗时 ms',
+    finished_at DATETIME COMMENT '完成时间',
+    deleted     TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除: 0=正常 1=删除',
+    created_at  DATETIME     NOT NULL COMMENT '创建时间',
+    updated_at  DATETIME     NOT NULL COMMENT '更新时间',
+    INDEX idx_workflow_run_workflow_id (workflow_id),
+    INDEX idx_workflow_run_deleted (deleted),
+    INDEX idx_workflow_run_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作流执行记录';
+
+-- ============================================
+-- workflow_node_run (工作流节点执行记录)
+-- ============================================
+CREATE TABLE workflow_node_run (
+    id              BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+    workflow_run_id BIGINT       NOT NULL COMMENT '所属工作流执行 ID',
+    node_key        VARCHAR(100) NOT NULL COMMENT '节点 key',
+    node_type       VARCHAR(50)  NOT NULL COMMENT '节点类型',
+    status          VARCHAR(20) NOT NULL DEFAULT 'RUNNING' COMMENT '状态: RUNNING / SUCCESS / FAILED',
+    outputs         JSON COMMENT '节点输出 JSON',
+    error           VARCHAR(500) COMMENT '错误信息',
+    elapsed_ms      INT COMMENT '执行耗时 ms',
+    finished_at     DATETIME COMMENT '完成时间',
+    deleted         TINYINT      NOT NULL DEFAULT 0 COMMENT '逻辑删除: 0=正常 1=删除',
+    created_at      DATETIME     NOT NULL COMMENT '创建时间',
+    updated_at      DATETIME     NOT NULL COMMENT '更新时间',
+    INDEX idx_workflow_node_run_workflow_run_id (workflow_run_id),
+    INDEX idx_workflow_node_run_deleted (deleted),
+    INDEX idx_workflow_node_run_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工作流节点执行记录';
