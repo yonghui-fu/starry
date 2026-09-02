@@ -28,12 +28,25 @@ spring:
   cache:
     redis:
       time-to-live: 30m
-      cache-prefix:
-        prefix: hify
+      key-prefix: hify
 
 # 服务端口
 server:
   port: 8080
+
+# ===== Chat 配置 =====
+chat:
+  sse:
+    # SSE 流超时：工作流多节点串行执行耗时较长，放宽到 5 分钟
+    timeout-ms: 300000
+    # SSE 心跳间隔：工作流执行期间周期发送心跳帧保持连接
+    heartbeat-interval-ms: 15000
+  llm:
+    # 流式 LLM 单次读超时：流在某次读取上停滞超过该时长判定挂起并中止（0=不超时）
+    stream-read-timeout-ms: 120000
+  workflow:
+    # 工作流结果流式推送：开启后最终输出节点的 LLM 增量实时推送，关闭后退化为执行完成后整帧推送
+    stream-enabled: true
 
 mybatis-plus:
   configuration:

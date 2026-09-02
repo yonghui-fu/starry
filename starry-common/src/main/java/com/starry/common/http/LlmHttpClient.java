@@ -1,7 +1,9 @@
 package com.starry.common.http;
 
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.*;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.BufferedReader;
@@ -19,17 +21,28 @@ public class LlmHttpClient {
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
     private final OkHttpClient httpClient;
-    private final OkHttpClient streamClient;
+    private OkHttpClient streamClient;
+
+    /**
+     * 流式单次读超时毫秒数：LLM 流在某次读取上停滞超过该时长判定为流挂起，中止调用并释放线程。
+     * 0 表示不超时（不推荐，挂起的流会一直占用 llmExecutor 线程）。
+     */
+    @Value("${chat.llm.stream-read-timeout-ms:120000}")
+    private long streamReadTimeoutMs;
 
     public LlmHttpClient() {
         this.httpClient = new OkHttpClient.Builder()
                 .connectTimeout(5, TimeUnit.SECONDS)
                 .readTimeout(120, TimeUnit.SECONDS)
                 .build();
+    }
 
-        // 流式读取需要更长的 read timeout，设为 0 表示不超时（由业务层控制）
+    @PostConstruct
+    public void initStreamClient() {
+        // 流式不能照搬同步的 120s 总读超时（长回复会被截断），改用单次读超时：
+        // 正常流 token 间隔远小于该值，只有流挂起（服务端不再吐数据）才会触发
         this.streamClient = httpClient.newBuilder()
-                .readTimeout(0, TimeUnit.SECONDS)
+                .readTimeout(streamReadTimeoutMs, TimeUnit.MILLISECONDS)
                 .build();
     }
 

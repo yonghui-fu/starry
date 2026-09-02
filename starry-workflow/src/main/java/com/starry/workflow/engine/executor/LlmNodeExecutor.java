@@ -70,10 +70,44 @@ public class LlmNodeExecutor implements NodeExecutor {
                 resolvedPrompt.length() > 30 ? resolvedPrompt.substring(0, 30) : resolvedPrompt);
 
         ProviderAdapter adapter = providerAdapterFactory.getAdapter(provider);
-        ChatResponse response = adapter.chat(request, provider);
 
-        ctx.set(node.getNodeKey(), cfg.outputVariable, response.content());
+        // 最终输出节点走流式调用，逐增量推送给监听器；其他节点保持同步调用
+        if (ctx.isFinalOutput(node.getNodeKey()) && ctx.getListener() != null) {
+            streamToContext(node, cfg, ctx, adapter, request, provider);
+        } else {
+            ChatResponse response = adapter.chat(request, provider);
+            ctx.set(node.getNodeKey(), cfg.outputVariable, response.content());
+            if (response.completionTokens() != null) {
+                ctx.addTokens(response.completionTokens());
+            }
+        }
         log.info("[LlmNode] nodeKey={} output={}", node.getNodeKey(), cfg.outputVariable);
+    }
+
+    /**
+     * 流式调用 LLM：增量实时推送给监听器，结束后将完整内容写入上下文。
+     */
+    private void streamToContext(WorkflowNode node, LlmNodeConfig cfg, ExecutionContext ctx,
+                                 ProviderAdapter adapter, ChatRequest request, Provider provider) {
+        StringBuilder full = new StringBuilder();
+        adapter.streamChat(request, provider, (delta, finalResponse) -> {
+            if (finalResponse != null) {
+                String content = full.toString();
+                // 兜底：部分模型流式过程可能不返回增量，退回最终响应的完整内容
+                if (content.isEmpty()) {
+                    content = finalResponse.content() != null ? finalResponse.content() : "";
+                }
+                ctx.set(node.getNodeKey(), cfg.outputVariable, content);
+                if (finalResponse.completionTokens() != null) {
+                    ctx.addTokens(finalResponse.completionTokens());
+                }
+                return;
+            }
+            if (delta != null && !delta.isEmpty()) {
+                full.append(delta);
+                ctx.getListener().onDelta(delta);
+            }
+        });
     }
 
     @Override

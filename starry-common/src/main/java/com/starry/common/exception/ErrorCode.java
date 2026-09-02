@@ -50,6 +50,9 @@ public enum ErrorCode {
     // Workflow 模块错误码（6000-6999）
     WORKFLOW_NOT_FOUND(6001, "工作流不存在"),
     WORKFLOW_NAME_DUPLICATE(6002, "工作流名称已存在"),
+    WORKFLOW_EXECUTION_FAILED(6003, "工作流执行失败"),
+    WORKFLOW_CONDITION_NO_MATCH(6004, "条件分支未匹配到任何路径"),
+    WORKFLOW_EMPTY_OUTPUT(6005, "工作流未产生有效输出"),
 
     // Knowledge 模块错误码（7000-7999）
     KNOWLEDGE_NOT_FOUND(7001, "知识库不存在"),

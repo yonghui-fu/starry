@@ -65,13 +65,13 @@ starry/
     - slidingWindowSize: 10
     - failureRateThreshold: 50%
     - waitDurationInOpenState: 30s
-- 对话接口 60s 超时，连通性测试 10s 超时
+- 对话 SSE 流 300s 超时（chat.sse.timeout-ms），流式 LLM 单次读 120s 超时（chat.llm.stream-read-timeout-ms），同步 LLM 读超时 120s，连通性测试 10s
 - 重试策略按异常类型区分：网络抖动重试，认证失败不重试，限流退避重试
 - 流式响应使用 SseEmitter + 独立线程池
 
 ### 缓存策略
-- Provider / Agent 配置：Redis Cache-Aside，TTL 30min，使用 `@Cacheable` / `@CacheEvict`
-- 对话上下文：Redis，TTL 2h，key = session:{sessionId}
+- Provider / Agent 配置：Redis Cache-Aside，TTL 30min，使用 `@Cacheable` / `@CacheEvict`；JSON 带 `@class` 类型信息，反序列化白名单见 RedisConfig（新增进缓存的字段类型需在白名单内，回归测试见 `RedisCacheRoundTripTest`）
+- 对话上下文：Redis，TTL 2h，key = session:{sessionId}；每条消息存 JSON 字符串（无 `@class` 类型信息），读取时显式反序列化为 ChatMessage，不受白名单限制
 - 对话消息持久化走 MySQL，不缓存
 - MCP Server 配置数量少，不缓存
 

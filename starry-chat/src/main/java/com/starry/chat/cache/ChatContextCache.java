@@ -1,11 +1,12 @@
 package com.starry.chat.cache;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.starry.chat.constant.ChatConstants;
 import com.starry.chat.entity.ChatMessage;
 import com.starry.chat.mapper.ChatMessageMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -20,13 +21,19 @@ import java.util.concurrent.TimeUnit;
  *   <li>读：只读 Redis，miss 时从 MySQL 加载并回填（Cache-Aside）</li>
  *   <li>过期：Redis TTL 到期自动清理，下次 miss 从 MySQL 重新加载</li>
  * </ul>
+ * 每条消息以 JSON 字符串存储（不带 @class 类型信息），读取时显式反序列化为
+ * ChatMessage。与 Spring Cache 的 @class 白名单（见 RedisConfig）解耦，
+ * 实体字段类型不受白名单限制。
  */
 @Slf4j
 @Component
 public class ChatContextCache {
 
     @Autowired
-    private RedisTemplate<String, Object> redisTemplate;
+    private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     @Autowired
     private ChatMessageMapper chatMessageMapper;
@@ -44,12 +51,15 @@ public class ChatContextCache {
         int limit = maxContextTurns * 2;
 
         try {
-            List<Object> raw = redisTemplate.opsForList().range(key, 0, limit - 1);
+            List<String> raw = redisTemplate.opsForList().range(key, 0, limit - 1);
             if (raw != null && !raw.isEmpty()) {
                 List<ChatMessage> messages = new ArrayList<>();
-                for (Object item : raw) {
-                    if (item instanceof ChatMessage msg) {
-                        messages.add(msg);
+                for (String json : raw) {
+                    try {
+                        messages.add(objectMapper.readValue(json, ChatMessage.class));
+                    } catch (Exception e) {
+                        log.warn("[ChatContext] skip corrupted cache item sessionId={}: {}",
+                                sessionId, e.getMessage());
                     }
                 }
                 if (!messages.isEmpty()) {
@@ -74,8 +84,13 @@ public class ChatContextCache {
                 com.starry.common.entity.BaseEntity::getCreatedAt));
 
         try {
+            redisTemplate.delete(key);
             if (!messages.isEmpty()) {
-                redisTemplate.opsForList().rightPushAll(key, messages);
+                for (ChatMessage msg : messages) {
+                    redisTemplate.opsForList().rightPush(key, objectMapper.writeValueAsString(msg));
+                }
+                // 滑动窗口：只保留最新的一条
+                redisTemplate.opsForList().trim(key, -limit, -1);
                 redisTemplate.expire(key, ChatConstants.TTL_HOURS, TimeUnit.HOURS);
             }
         } catch (Exception e) {
@@ -88,14 +103,22 @@ public class ChatContextCache {
     /**
      * 追加消息到 Redis（两边同时写时调用）。
      * MySQL 由调用方负责 INSERT，这里只管 Redis。
+     * 超过 maxContextTurns 限制时，移除最旧的消息保持窗口大小。
      *
      * @param sessionId 会话 ID
      * @param message   已插入 DB 的消息
+     * @param maxContextTurns 最大上下文轮数
      */
-    public void append(Long sessionId, ChatMessage message) {
+    public void append(Long sessionId, ChatMessage message, int maxContextTurns) {
         String key = cacheKey(sessionId);
+        int maxSize = maxContextTurns * 2;
         try {
-            redisTemplate.opsForList().rightPush(key, message);
+            // 先移除最旧的消息，保证窗口大小不超过限制
+            Long size = redisTemplate.opsForList().size(key);
+            if (size != null && size >= maxSize) {
+                redisTemplate.opsForList().leftPop(key);
+            }
+            redisTemplate.opsForList().rightPush(key, objectMapper.writeValueAsString(message));
             redisTemplate.expire(key, ChatConstants.TTL_HOURS, TimeUnit.HOURS);
         } catch (Exception e) {
             log.warn("[ChatContext] append failed sessionId={}: {}", sessionId, e.getMessage());

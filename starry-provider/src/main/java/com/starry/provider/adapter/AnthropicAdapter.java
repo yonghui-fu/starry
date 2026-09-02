@@ -142,9 +142,16 @@ public class AnthropicAdapter implements ProviderAdapter {
         StringBuilder fullContent = new StringBuilder();
         ChatResponse.FinishReason[] finishReason = {ChatResponse.FinishReason.STOP};
         int[] completionTokens = {0};
+        // 是否已收到流结束标记（message_stop）：LlmHttpClient 读到 EOF 后还会再回调一次 null，
+        // 用该标志避免结束回调触发两次
+        boolean[] ended = {false};
 
         llmHttpClient.stream(url, headers, body, line -> {
             if (line == null) {
+                // EOF 兜底：流读完但未收到 message_stop（流被截断），仅此时补一次结束回调
+                if (ended[0]) {
+                    return;
+                }
                 onChunk.accept(null, ChatResponse.of(fullContent.toString(), finishReason[0], completionTokens[0]));
                 return;
             }
@@ -153,6 +160,7 @@ public class AnthropicAdapter implements ProviderAdapter {
                 return;
             }
             if (r.isEnd) {
+                ended[0] = true;
                 if (r.completionTokens > 0) {
                     completionTokens[0] = r.completionTokens;
                 }

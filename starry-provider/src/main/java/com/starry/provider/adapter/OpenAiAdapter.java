@@ -150,10 +150,16 @@ public class OpenAiAdapter implements ProviderAdapter {
         StringBuilder fullContent = new StringBuilder();
         ChatResponse.FinishReason[] finishReason = {ChatResponse.FinishReason.STOP};
         int[] completionTokens = {0};
+        // 是否已收到流结束标记（[DONE]）：LlmHttpClient 读到 EOF 后还会再回调一次 null，
+        // 用该标志避免结束回调触发两次
+        boolean[] ended = {false};
 
         llmHttpClient.stream(url, headers, body, line -> {
             if (line == null) {
-                // 流结束（异常终止）
+                // EOF 兜底：流读完但未收到 [DONE]（流被截断），仅此时补一次结束回调
+                if (ended[0]) {
+                    return;
+                }
                 onChunk.accept(null, ChatResponse.of(fullContent.toString(), finishReason[0], completionTokens[0]));
                 return;
             }
@@ -164,6 +170,7 @@ public class OpenAiAdapter implements ProviderAdapter {
             }
             if (r.isEnd()) {
                 // [DONE] 行：流正常结束，用累积的 usage 更新 token 计数
+                ended[0] = true;
                 if (r.completionTokens > 0) {
                     completionTokens[0] = r.completionTokens;
                 }

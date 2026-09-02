@@ -11,18 +11,31 @@ import java.util.Map;
 public class MdcTaskWrapper implements Runnable {
 
     private final Runnable delegate;
+    /** 提交线程（业务线程）的 MDC 上下文，在 wrap() 时捕获 */
+    private final Map<String, String> context;
 
     private MdcTaskWrapper(Runnable delegate) {
         this.delegate = delegate;
+        this.context = MDC.getCopyOfContextMap();
     }
 
     @Override
     public void run() {
-        Map<String, String> context = MDC.getCopyOfContextMap();
+        if (context == null) {
+            delegate.run();
+            return;
+        }
+        Map<String, String> previous = MDC.getCopyOfContextMap();
+        MDC.setContextMap(context);
         try {
             delegate.run();
         } finally {
-            MDC.setContextMap(context);
+            // 恢复 worker 线程原有 MDC（通常为空），避免污染线程池中其他任务
+            if (previous == null) {
+                MDC.clear();
+            } else {
+                MDC.setContextMap(previous);
+            }
         }
     }
 

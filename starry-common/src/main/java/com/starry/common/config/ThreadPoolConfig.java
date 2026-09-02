@@ -6,6 +6,8 @@ import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.concurrent.Executor;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -62,6 +64,24 @@ public class ThreadPoolConfig {
         executor.setThreadNamePrefix("doc-");
         executor.setKeepAliveSeconds(60);
         executor.initialize();
+        return executor;
+    }
+
+    /**
+     * SSE 心跳定时线程池
+     * 核心2，守护线程，线程名前缀 sse-heartbeat-
+     * 用于工作流执行期间周期性发送 SSE 心跳帧
+     */
+    @Bean("heartbeatExecutor")
+    public ScheduledExecutorService heartbeatExecutor() {
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(
+                2,
+                r -> {
+                    Thread t = new Thread(r, "sse-heartbeat-");
+                    t.setDaemon(true);
+                    return t;
+                });
+        executor.setRemoveOnCancelPolicy(true);
         return executor;
     }
 }
