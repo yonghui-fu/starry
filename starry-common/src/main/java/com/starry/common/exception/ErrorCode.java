@@ -34,11 +34,21 @@ public enum ErrorCode {
     MODEL_CONFIG_MODEL_ID_DUPLICATE(2007, "模型 ID 已存在"),
     PROVIDER_NOT_ENABLED(2008, "提供商未启用"),
 
+    // MCP 模块错误码（5000-5999）
+    MCP_SERVER_NOT_FOUND(5001, "MCP Server 不存在"),
+    MCP_SERVER_NAME_DUPLICATE(5002, "MCP Server 名称已存在"),
+    MCP_SERVER_CONNECTION_FAILED(5003, "MCP Server 连接失败"),
+    MCP_TOOL_CALL_FAILED(5004, "工具调用失败"),
+    MCP_SERVER_BOUND_BY_AGENT(5005, "MCP Server 已被 Agent 绑定，无法删除"),
+    MCP_SERVER_NOT_ENABLED(5006, "MCP Server 未启用"),
+    MCP_TOOL_NOT_FOUND(5007, "工具不存在"),
+
     // Agent 模块错误码（3000-3999）
     AGENT_NOT_FOUND(3001, "Agent 不存在"),
     AGENT_NAME_DUPLICATE(3002, "Agent 名称已存在"),
     AGENT_MODEL_CONFIG_NOT_FOUND(3003, "绑定的模型配置不存在"),
     AGENT_TOOL_DUPLICATE(3004, "Agent 工具关联已存在"),
+    AGENT_TOOL_LIMIT_EXCEEDED(3005, "Agent 绑定工具数超过上限"),
 
     // Chat 模块错误码（4000-4999）
     CHAT_SESSION_NOT_FOUND(4001, "会话不存在"),

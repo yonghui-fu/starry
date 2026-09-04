@@ -199,12 +199,23 @@ public class AnthropicAdapter implements ProviderAdapter {
         for (int i = 0; i < request.messages().size(); i++) {
             ChatRequest.Message msg = request.messages().get(i);
             if (i > 0) sb.append(",");
-            sb.append("{\"role\":\"").append(escapeJson(msg.role())).append("\",");
-            sb.append("\"content\":\"").append(escapeJson(msg.content())).append("\"}");
+            appendMessageJson(sb, msg);
         }
         sb.append("]");
         if (request.temperature() != null) {
             sb.append(",\"temperature\":").append(request.temperature());
+        }
+        if (request.tools() != null && !request.tools().isEmpty()) {
+            sb.append(",\"tools\":[");
+            for (int i = 0; i < request.tools().size(); i++) {
+                ChatRequest.Tool tool = request.tools().get(i);
+                if (i > 0) sb.append(",");
+                sb.append("{\"name\":\"").append(escapeJson(tool.name())).append("\",");
+                sb.append("\"description\":\"").append(escapeJson(tool.description())).append("\",");
+                sb.append("\"input_schema\":").append(writeJson(tool.inputSchema()));
+                sb.append("}");
+            }
+            sb.append("]");
         }
         // Anthropic max_tokens 必填，null 时使用默认值
         int maxTokens = request.maxTokens() != null ? request.maxTokens() : DEFAULT_MAX_TOKENS;
@@ -214,6 +225,75 @@ public class AnthropicAdapter implements ProviderAdapter {
         }
         sb.append("}");
         return sb.toString();
+    }
+
+    /**
+     * 序列化单条消息。Anthropic 的 content 是 block 数组，工具调用相关形态：
+     * <ul>
+     *   <li>assistant 携带 toolCalls：content 为 text + tool_use block 数组</li>
+     *   <li>role=tool：转成 role=user 的 tool_result block（Anthropic 要求工具结果在 user 消息里）</li>
+     *   <li>普通消息：content 保持字符串（Anthropic 接受字符串形式）</li>
+     * </ul>
+     */
+    private void appendMessageJson(StringBuilder sb, ChatRequest.Message msg) {
+        if (msg.toolCalls() != null && !msg.toolCalls().isEmpty()) {
+            sb.append("{\"role\":\"assistant\",\"content\":[");
+            boolean first = true;
+            if (msg.content() != null && !msg.content().isEmpty()) {
+                sb.append("{\"type\":\"text\",\"text\":\"").append(escapeJson(msg.content())).append("\"}");
+                first = false;
+            }
+            for (ChatRequest.ToolCall tc : msg.toolCalls()) {
+                if (!first) sb.append(",");
+                sb.append("{\"type\":\"tool_use\",");
+                sb.append("\"id\":\"").append(escapeJson(tc.id())).append("\",");
+                sb.append("\"name\":\"").append(escapeJson(tc.name())).append("\",");
+                sb.append("\"input\":").append(parseJsonObject(tc.arguments()));
+                sb.append("}");
+                first = false;
+            }
+            sb.append("]}");
+        } else if ("tool".equals(msg.role())) {
+            // Anthropic 工具结果必须以 user 角色的 tool_result block 回传
+            sb.append("{\"role\":\"user\",\"content\":[");
+            sb.append("{\"type\":\"tool_result\",");
+            sb.append("\"tool_use_id\":\"").append(escapeJson(msg.toolCallId())).append("\",");
+            sb.append("\"content\":\"").append(escapeJson(msg.content())).append("\"");
+            sb.append("}]}");
+        } else {
+            sb.append("{\"role\":\"").append(escapeJson(msg.role())).append("\",");
+            sb.append("\"content\":\"").append(escapeJson(msg.content())).append("\"}");
+        }
+    }
+
+    /**
+     * 把 arguments JSON 字符串解析为 JSON 对象（Anthropic tool_use 的 input 要求对象），失败时返回 "{}"。
+     */
+    private String parseJsonObject(String arguments) {
+        if (arguments == null || arguments.isBlank()) {
+            return "{}";
+        }
+        try {
+            return objectMapper.writeValueAsString(objectMapper.readTree(arguments));
+        } catch (Exception e) {
+            log.warn("[Anthropic] arguments parse failed: {}", e.getMessage());
+            return "{}";
+        }
+    }
+
+    /**
+     * 用 ObjectMapper 序列化 JSON 结构（工具入参 schema 等），失败时返回 "{}"。
+     */
+    private String writeJson(Object value) {
+        if (value == null) {
+            return "{}";
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            log.warn("[Anthropic] json serialize failed: {}", e.getMessage());
+            return "{}";
+        }
     }
 
     private String escapeJson(String s) {
@@ -228,12 +308,41 @@ public class AnthropicAdapter implements ProviderAdapter {
     private ChatResponse parseChatResponse(String response) {
         try {
             JsonNode root = objectMapper.readTree(response);
-            String content = root.path("content").path(0).path("text").asText("");
+            JsonNode contentBlocks = root.path("content");
+            StringBuilder text = new StringBuilder();
+            List<ChatRequest.ToolCall> toolCalls = new ArrayList<>();
+            if (contentBlocks.isArray()) {
+                for (JsonNode block : contentBlocks) {
+                    String type = block.path("type").asText("");
+                    if ("text".equals(type)) {
+                        text.append(block.path("text").asText(""));
+                    } else if ("tool_use".equals(type)) {
+                        toolCalls.add(new ChatRequest.ToolCall(
+                                block.path("id").asText(""),
+                                block.path("name").asText(""),
+                                block.has("input") ? writeJson(block.get("input")) : "{}"
+                        ));
+                    }
+                }
+            }
             String stopReason = root.path("stop_reason").asText("end_turn");
             int tokens = root.path("usage").path("output_tokens").asInt(0);
 
-            ChatResponse.FinishReason reason = mapFinishReason(stopReason);
-            return ChatResponse.of(content, reason, tokens);
+            ChatResponse.FinishReason reason;
+            if ("tool_use".equals(stopReason)) {
+                reason = ChatResponse.FinishReason.TOOL_CALLS;
+            } else {
+                reason = mapFinishReason(stopReason);
+            }
+
+            ChatResponse.Builder builder = ChatResponse.builder()
+                    .content(text.toString())
+                    .finishReason(reason)
+                    .completionTokens(tokens);
+            if (reason == ChatResponse.FinishReason.TOOL_CALLS) {
+                builder.toolCalls(toolCalls);
+            }
+            return builder.build();
         } catch (Exception e) {
             log.error("[Anthropic] failed to parse chat response: {}", e.getMessage());
             return ChatResponse.error("解析响应失败: " + e.getMessage());

@@ -25,6 +25,10 @@
         </dependency>
         <dependency>
             <groupId>com.starry</groupId>
+            <artifactId>starry-mcp</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.starry</groupId>
             <artifactId>starry-provider</artifactId>
         </dependency>
         <dependency>

@@ -26,7 +26,7 @@ public class AgentTool {
     private Long agentId;
 
     /**
-     * 工具 ID（关联 mcp_server.id）
+     * 工具 ID（关联 mcp_tool.id）
      */
     private Long toolId;
 

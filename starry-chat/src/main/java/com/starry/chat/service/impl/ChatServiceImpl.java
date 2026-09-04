@@ -2,8 +2,13 @@ package com.starry.chat.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.starry.agent.dto.AgentDetailDTO;
 import com.starry.agent.service.AgentService;
+import com.starry.mcp.entity.McpTool;
+import com.starry.mcp.service.McpClientService;
+import com.starry.mcp.service.McpToolService;
 import com.starry.workflow.engine.WorkflowEngine;
 import com.starry.workflow.engine.WorkflowStreamListener;
 import com.starry.chat.cache.ChatContextCache;
@@ -48,6 +53,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
 
 /**
  * 对话服务实现。
@@ -72,6 +79,12 @@ public class ChatServiceImpl implements ChatService {
     private ChatContextCache chatContextCache;
     @Autowired
     private WorkflowEngine workflowEngine;
+    @Autowired
+    private McpToolService mcpToolService;
+    @Autowired
+    private McpClientService mcpClientService;
+    @Autowired
+    private ObjectMapper objectMapper;
     @Autowired
     private Executor llmExecutor;
     @Autowired
@@ -249,72 +262,63 @@ public class ChatServiceImpl implements ChatService {
                     agent.getAgent().getSystemPrompt(), history, content,
                     agent.getAgent().getKnowledgeBaseId(), provider, modelConfig);
 
-            // 6. 构造 LLM 请求
+            // 6. 加载 Agent 绑定的 MCP 工具（agent_tool → mcp_tool）
+            List<McpTool> tools = loadBoundTools(agent);
+
+            // 7. 构造 LLM 请求（工具为空时 tools=null，请求体与原有逻辑完全一致）
             ChatRequest request = new ChatRequest(
+                    modelConfig.getModelId(),
+                    messages,
+                    agent.getAgent().getTemperature() != null
+                            ? agent.getAgent().getTemperature().doubleValue() : null,
+                    agent.getAgent().getMaxTokens(),
+                    toToolList(tools)
+            );
+
+            // 8. 流式回调：累积增量文本、流结束时落库并推送结束帧
+            BiConsumer<String, ChatResponse> onChunk =
+                    buildStreamCallback(sessionId, session, agent, emitter, content);
+
+            // 9. 无工具：直接流式调用，与原有逻辑一致
+            if (tools.isEmpty()) {
+                providerAdapterFactory.getAdapter(provider).streamChat(request, provider, onChunk);
+                return;
+            }
+
+            // 10. 有工具：先同步调用一次，判断模型是否请求工具调用
+            long firstCallStart = System.currentTimeMillis();
+            ChatResponse firstResponse = providerAdapterFactory.getAdapter(provider).chat(request, provider);
+            if (firstResponse.toolCalls() == null || firstResponse.toolCalls().isEmpty()) {
+                // 模型未调用工具直接回答：按原有推送逻辑推送完整文本
+                finishWithText(sessionId, session, agent, emitter, firstResponse, content, firstCallStart);
+                return;
+            }
+
+            // 11. 追加 assistant 工具调用消息（带上首调返回的 tool_calls）
+            String firstContent = firstResponse.content();
+            messages.add(new ChatRequest.Message(
+                    ChatConstants.ROLE_ASSISTANT,
+                    firstContent != null && !firstContent.isEmpty() ? firstContent : null,
+                    null,
+                    firstResponse.toolCalls()
+            ));
+
+            // 12. 逐个执行工具，结果作为 role=tool 消息追加，对应 tool_call_id
+            for (ChatRequest.ToolCall toolCall : firstResponse.toolCalls()) {
+                String toolResult = executeTool(tools, toolCall);
+                messages.add(new ChatRequest.Message(
+                        ChatConstants.ROLE_TOOL, toolResult, toolCall.id(), null));
+            }
+
+            // 13. 第二次 LLM 调用（流式，不带 tools 让模型直接作答），结果推给用户
+            ChatRequest secondRequest = new ChatRequest(
                     modelConfig.getModelId(),
                     messages,
                     agent.getAgent().getTemperature() != null
                             ? agent.getAgent().getTemperature().doubleValue() : null,
                     agent.getAgent().getMaxTokens()
             );
-
-            StringBuilder fullContent = new StringBuilder();
-            long startTime = System.currentTimeMillis();
-
-            // 7. 流式调用 LLM
-            // 防重：正常结束标记与 EOF 兜底可能都会回调 finalResponse，只处理第一次
-            AtomicBoolean streamFinished = new AtomicBoolean(false);
-            providerAdapterFactory.getAdapter(provider).streamChat(
-                    request,
-                    provider,
-                    (delta, finalResponse) -> {
-                        if (finalResponse != null) {
-                            if (!streamFinished.compareAndSet(false, true)) {
-                                return;
-                            }
-                            // 流结束：finalResponse 含精确统计
-                            long latency = System.currentTimeMillis() - startTime;
-                            // 写 assistant 消息
-                            ChatMessage assistantMsg = new ChatMessage();
-                            assistantMsg.setSessionId(sessionId);
-                            assistantMsg.setRole(ChatConstants.ROLE_ASSISTANT);
-                            assistantMsg.setContent(fullContent.toString());
-                            assistantMsg.setTokens(finalResponse.completionTokens());
-                            assistantMsg.setFinishReason(
-                                    finalResponse.finishReason() != null
-                                            ? finalResponse.finishReason().name() : "ERROR");
-                            assistantMsg.setLatencyMs((int) latency);
-                            chatMessageMapper.insert(assistantMsg);
-                            chatContextCache.append(sessionId, assistantMsg, agent.getAgent().getMaxContextTurns());
-
-                            // 如果是第一条消息且会话标题为空，自动设置为用户消息前30字
-                            maybeAutoSetTitle(session, content);
-
-                            // 推送结束帧
-                            try {
-                                emitter.send(SseChunk.done(
-                                        finalResponse.finishReason().name(),
-                                        finalResponse.completionTokens()));
-                                emitter.complete();
-                            } catch (IOException | IllegalStateException e) {
-                                // 结束帧发送失败（客户端已断开或 emitter 已超时/完成），忽略
-                                log.warn("[doStream] done帧发送失败 sessionId={}", sessionId);
-                            }
-                            return;
-                        }
-                        if (delta != null && !delta.isEmpty()) {
-                            fullContent.append(delta);
-                            try {
-                                emitter.send(SseChunk.delta(delta));
-                            } catch (IOException | IllegalStateException e) {
-                                // IOException=客户端断开；IllegalStateException=emitter 已超时/完成。
-                                // 两种情况都无法继续推送，抛出断连异常停止 LLM 调用
-                                throw new ClientDisconnectedException(
-                                        "客户端已断开 sessionId=" + sessionId, e);
-                            }
-                        }
-                    }
-            );
+            providerAdapterFactory.getAdapter(provider).streamChat(secondRequest, provider, onChunk);
 
         } catch (BizException e) {
             try {
@@ -541,6 +545,170 @@ public class ChatServiceImpl implements ChatService {
         // 当前用户输入
         messages.add(new ChatRequest.Message(ChatConstants.ROLE_USER, currentContent));
         return messages;
+    }
+
+    /**
+     * 加载 Agent 绑定的 MCP 工具（agent_tool.tool_id → mcp_tool）。
+     * 工具已下线时 listByIds 自动过滤，返回列表可能比绑定数少。
+     */
+    private List<McpTool> loadBoundTools(AgentDetailDTO agent) {
+        if (agent.getTools() == null || agent.getTools().isEmpty()) {
+            return List.of();
+        }
+        List<Long> toolIds = agent.getTools().stream()
+                .map(AgentDetailDTO.AgentToolVO::getId)
+                .toList();
+        return mcpToolService.listByIds(toolIds);
+    }
+
+    /**
+     * 把 MCP 工具定义转换为 LLM 请求的 tools 参数。空列表返回 null（请求体不带 tools 字段）。
+     */
+    private List<ChatRequest.Tool> toToolList(List<McpTool> tools) {
+        if (tools == null || tools.isEmpty()) {
+            return null;
+        }
+        return tools.stream()
+                .map(t -> new ChatRequest.Tool(
+                        t.getName(),
+                        t.getDescription(),
+                        t.getInputSchema() != null ? t.getInputSchema() : Map.of()))
+                .toList();
+    }
+
+    /**
+     * 执行一次工具调用。失败时把错误信息作为工具结果返回，由 LLM 告知用户，不中断对话。
+     */
+    private String executeTool(List<McpTool> tools, ChatRequest.ToolCall toolCall) {
+        McpTool tool = tools.stream()
+                .filter(t -> toolCall.name().equals(t.getName()))
+                .findFirst()
+                .orElse(null);
+        if (tool == null) {
+            return "未知工具: " + toolCall.name();
+        }
+        try {
+            Map<String, Object> arguments = parseArguments(toolCall.arguments());
+            return mcpClientService.callTool(tool.getServerId(), toolCall.name(), arguments);
+        } catch (Exception e) {
+            log.warn("[doStream] 工具调用失败 tool={}: {}", toolCall.name(), e.getMessage());
+            return "工具调用失败: " + e.getMessage();
+        }
+    }
+
+    /**
+     * 解析工具调用入参 JSON 字符串。解析失败返回空 Map（交给工具侧报错）。
+     */
+    private Map<String, Object> parseArguments(String argumentsJson) {
+        if (argumentsJson == null || argumentsJson.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(argumentsJson, new TypeReference<Map<String, Object>>() {});
+        } catch (Exception e) {
+            log.warn("[doStream] 工具入参解析失败，使用空参数: {}", e.getMessage());
+            return Map.of();
+        }
+    }
+
+    /**
+     * 构建流式推送回调：累积增量文本并实时推送，流结束时持久化 assistant 消息、
+     * 自动设置会话标题并推送结束帧。普通对话与工具调用的第二次流式调用共用。
+     */
+    private BiConsumer<String, ChatResponse> buildStreamCallback(Long sessionId, ChatSession session,
+                                                                  AgentDetailDTO agent, SseEmitter emitter,
+                                                                  String userContent) {
+        StringBuilder fullContent = new StringBuilder();
+        long startTime = System.currentTimeMillis();
+        // 防重：正常结束标记与 EOF 兜底可能都会回调 finalResponse，只处理第一次
+        AtomicBoolean streamFinished = new AtomicBoolean(false);
+        return (delta, finalResponse) -> {
+            if (finalResponse != null) {
+                if (!streamFinished.compareAndSet(false, true)) {
+                    return;
+                }
+                // 流结束：finalResponse 含精确统计
+                long latency = System.currentTimeMillis() - startTime;
+                // 写 assistant 消息
+                ChatMessage assistantMsg = new ChatMessage();
+                assistantMsg.setSessionId(sessionId);
+                assistantMsg.setRole(ChatConstants.ROLE_ASSISTANT);
+                assistantMsg.setContent(fullContent.toString());
+                assistantMsg.setTokens(finalResponse.completionTokens());
+                assistantMsg.setFinishReason(
+                        finalResponse.finishReason() != null
+                                ? finalResponse.finishReason().name() : "ERROR");
+                assistantMsg.setLatencyMs((int) latency);
+                chatMessageMapper.insert(assistantMsg);
+                chatContextCache.append(sessionId, assistantMsg, agent.getAgent().getMaxContextTurns());
+
+                // 如果是第一条消息且会话标题为空，自动设置为用户消息前30字
+                maybeAutoSetTitle(session, userContent);
+
+                // 推送结束帧
+                try {
+                    emitter.send(SseChunk.done(
+                            finalResponse.finishReason().name(),
+                            finalResponse.completionTokens()));
+                    emitter.complete();
+                } catch (IOException | IllegalStateException e) {
+                    // 结束帧发送失败（客户端已断开或 emitter 已超时/完成），忽略
+                    log.warn("[doStream] done帧发送失败 sessionId={}", sessionId);
+                }
+                return;
+            }
+            if (delta != null && !delta.isEmpty()) {
+                fullContent.append(delta);
+                try {
+                    emitter.send(SseChunk.delta(delta));
+                } catch (IOException | IllegalStateException e) {
+                    // IOException=客户端断开；IllegalStateException=emitter 已超时/完成。
+                    // 两种情况都无法继续推送，抛出断连异常停止 LLM 调用
+                    throw new ClientDisconnectedException(
+                            "客户端已断开 sessionId=" + sessionId, e);
+                }
+            }
+        };
+    }
+
+    /**
+     * 工具首调后模型未请求工具调用（直接回答）：
+     * 按原有推送逻辑持久化 assistant 消息、推送完整文本和结束帧。
+     */
+    private void finishWithText(Long sessionId, ChatSession session, AgentDetailDTO agent,
+                                SseEmitter emitter, ChatResponse response, String userContent,
+                                long startTime) {
+        String text = response.content() != null ? response.content() : "";
+        long latency = System.currentTimeMillis() - startTime;
+
+        // 写 assistant 消息
+        ChatMessage assistantMsg = new ChatMessage();
+        assistantMsg.setSessionId(sessionId);
+        assistantMsg.setRole(ChatConstants.ROLE_ASSISTANT);
+        assistantMsg.setContent(text);
+        assistantMsg.setTokens(response.completionTokens());
+        assistantMsg.setFinishReason(
+                response.finishReason() != null ? response.finishReason().name() : "ERROR");
+        assistantMsg.setLatencyMs((int) latency);
+        chatMessageMapper.insert(assistantMsg);
+        chatContextCache.append(sessionId, assistantMsg, agent.getAgent().getMaxContextTurns());
+
+        // 如果是第一条消息且会话标题为空，自动设置为用户消息前30字
+        maybeAutoSetTitle(session, userContent);
+
+        // 推送完整文本和结束帧
+        try {
+            if (!text.isEmpty()) {
+                emitter.send(SseChunk.delta(text));
+            }
+            emitter.send(SseChunk.done(
+                    response.finishReason() != null ? response.finishReason().name() : "ERROR",
+                    response.completionTokens()));
+            emitter.complete();
+        } catch (IOException | IllegalStateException e) {
+            // 推送失败（客户端已断开或 emitter 已超时/完成），忽略
+            log.warn("[doStream] 首调直接回答推送失败 sessionId={}", sessionId);
+        }
     }
 
     /**

@@ -14,6 +14,7 @@ public final class ChatConstants {
     public static final String ROLE_USER = "user";
     public static final String ROLE_ASSISTANT = "assistant";
     public static final String ROLE_SYSTEM = "system";
+    public static final String ROLE_TOOL = "tool";
 
     /** Redis 上下文缓存 key 前缀 */
     public static final String CONTEXT_KEY_PREFIX = "chat:context:";

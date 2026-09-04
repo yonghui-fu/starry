@@ -11,11 +11,14 @@ import com.starry.agent.service.AgentService;
 import com.starry.common.dto.PageResult;
 import com.starry.common.exception.BizException;
 import com.starry.common.exception.ErrorCode;
+import com.starry.mcp.entity.McpTool;
+import com.starry.mcp.service.McpToolService;
 import com.starry.provider.entity.ModelConfig;
 import com.starry.provider.mapper.ModelConfigMapper;
 import com.starry.workflow.entity.Workflow;
 import com.starry.workflow.mapper.WorkflowMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
@@ -41,6 +44,14 @@ public class AgentServiceImpl implements AgentService {
     ModelConfigMapper modelConfigMapper;
     @Autowired
     WorkflowMapper workflowMapper;
+    @Autowired
+    McpToolService mcpToolService;
+
+    /**
+     * 单个 Agent 最多绑定工具数（防止 tools 参数过长影响 LLM 效果）
+     */
+    @Value("${agent.max-tool-count:10}")
+    int maxToolCount;
 
     @Override
     @Transactional
@@ -59,7 +70,7 @@ public class AgentServiceImpl implements AgentService {
 
         // 绑定工具
         if (toolIds != null && !toolIds.isEmpty()) {
-            bindTools(agent.getId(), toolIds);
+            validateAndBindTools(agent.getId(), toolIds);
         }
 
         return agent;
@@ -105,16 +116,21 @@ public class AgentServiceImpl implements AgentService {
                 .map(AgentTool::getToolId)
                 .collect(Collectors.toList());
 
-        // 查询工具详情
+        // 查询工具详情（跨模块走 MCP 的 Service 接口）
         List<AgentDetailDTO.AgentToolVO> tools = new ArrayList<>();
         if (!toolIds.isEmpty()) {
-            LambdaQueryWrapper<ModelConfig> wrapper = new LambdaQueryWrapper<>();
-            // Note: 这里直接用 mcp_server 表查询，但 AgentToolMapper 是操作 agent_tool 表
-            // 需要通过 MCP 模块查询，暂时用空列表占位，后续 MCP 模块实现后补全
-            // 目前只返回 toolId 列表
+            Map<Long, McpTool> toolMap = mcpToolService.listByIds(toolIds).stream()
+                    .collect(Collectors.toMap(McpTool::getId, t -> t));
             for (Long toolId : toolIds) {
+                McpTool tool = toolMap.get(toolId);
+                if (tool == null) {
+                    // 工具已被 Server 下线，跳过
+                    continue;
+                }
                 AgentDetailDTO.AgentToolVO vo = new AgentDetailDTO.AgentToolVO();
                 vo.setId(toolId);
+                vo.setName(tool.getName());
+                vo.setType("mcp");
                 tools.add(vo);
             }
         }
@@ -180,7 +196,7 @@ public class AgentServiceImpl implements AgentService {
 
         // 插入新工具关联
         if (toolIds != null && !toolIds.isEmpty()) {
-            bindTools(agentId, toolIds);
+            validateAndBindTools(agentId, toolIds);
         }
     }
 
@@ -228,6 +244,19 @@ public class AgentServiceImpl implements AgentService {
         if (workflow == null || workflow.getDeleted() != 0) {
             throw new BizException(ErrorCode.WORKFLOW_NOT_FOUND);
         }
+    }
+
+    /**
+     * 绑定前校验：去重、数量上限、工具存在且所属 MCP Server 启用
+     */
+    private void validateAndBindTools(Long agentId, List<Long> toolIds) {
+        List<Long> distinctIds = toolIds.stream().distinct().toList();
+        if (distinctIds.size() > maxToolCount) {
+            throw new BizException(ErrorCode.AGENT_TOOL_LIMIT_EXCEEDED,
+                    "每个 Agent 最多绑定 " + maxToolCount + " 个工具");
+        }
+        mcpToolService.checkToolsAvailable(distinctIds);
+        bindTools(agentId, distinctIds);
     }
 
     private void bindTools(Long agentId, List<Long> toolIds) {

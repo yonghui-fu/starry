@@ -52,7 +52,7 @@ export interface AgentCreateDTO {
   name: string
   description: string
   systemPrompt: string
-  modelConfigId: number
+  modelConfigId?: number
   temperature: number
   maxTokens: number
   maxContextTurns: number

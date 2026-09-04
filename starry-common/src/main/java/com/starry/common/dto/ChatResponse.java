@@ -1,5 +1,7 @@
 package com.starry.common.dto;
 
+import java.util.List;
+
 /**
  * LLM Chat 响应。
  *
@@ -7,12 +9,14 @@ package com.starry.common.dto;
  * @param finishReason     结束原因
  * @param completionTokens 生成的 token 数量（估算值，null 表示无法统计）
  * @param errorMessage     错误信息（有值时表示本次请求失败）
+ * @param toolCalls        模型请求的工具调用列表（finishReason=TOOL_CALLS 时有值）
  */
 public record ChatResponse(
         String content,
         FinishReason finishReason,
         Integer completionTokens,
-        String errorMessage
+        String errorMessage,
+        List<ChatRequest.ToolCall> toolCalls
 ) {
 
     public enum FinishReason {
@@ -20,6 +24,8 @@ public record ChatResponse(
         STOP,
         /** 达到 maxTokens 上限 */
         LENGTH,
+        /** 模型请求工具调用，等待工具结果 */
+        TOOL_CALLS,
         /** 请求失败 */
         ERROR
     }
@@ -29,7 +35,8 @@ public record ChatResponse(
                 builder.content != null ? builder.content : "",
                 builder.finishReason != null ? builder.finishReason : FinishReason.ERROR,
                 builder.completionTokens,
-                builder.errorMessage
+                builder.errorMessage,
+                builder.toolCalls
         );
     }
 
@@ -61,6 +68,7 @@ public record ChatResponse(
         private FinishReason finishReason;
         private Integer completionTokens;
         private String errorMessage;
+        private List<ChatRequest.ToolCall> toolCalls;
 
         public Builder content(String content) {
             this.content = content;
@@ -79,6 +87,11 @@ public record ChatResponse(
 
         public Builder errorMessage(String errorMessage) {
             this.errorMessage = errorMessage;
+            return this;
+        }
+
+        public Builder toolCalls(List<ChatRequest.ToolCall> toolCalls) {
+            this.toolCalls = toolCalls;
             return this;
         }
 

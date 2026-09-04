@@ -18,6 +18,11 @@ const router = createRouter({
       component: () => import('@/views/agent/AgentList.vue')
     },
     {
+      path: '/mcp',
+      name: 'McpServer',
+      component: () => import('@/views/mcp/McpServerList.vue')
+    },
+    {
       path: '/chat',
       name: 'Chat',
       component: () => import('@/views/chat/ChatView.vue')

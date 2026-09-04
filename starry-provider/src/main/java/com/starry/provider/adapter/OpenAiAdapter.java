@@ -259,8 +259,7 @@ public class OpenAiAdapter implements ProviderAdapter {
         for (int i = 0; i < request.messages().size(); i++) {
             ChatRequest.Message msg = request.messages().get(i);
             if (i > 0) sb.append(",");
-            sb.append("{\"role\":\"").append(escapeJson(msg.role())).append("\",");
-            sb.append("\"content\":\"").append(escapeJson(msg.content())).append("\"}");
+            appendMessageJson(sb, msg);
         }
         sb.append("]");
         if (request.temperature() != null) {
@@ -271,6 +270,19 @@ public class OpenAiAdapter implements ProviderAdapter {
         } else {
             // OpenAI 不传 maxTokens 时默认不限制
         }
+        if (request.tools() != null && !request.tools().isEmpty()) {
+            sb.append(",\"tools\":[");
+            for (int i = 0; i < request.tools().size(); i++) {
+                ChatRequest.Tool tool = request.tools().get(i);
+                if (i > 0) sb.append(",");
+                sb.append("{\"type\":\"function\",\"function\":{");
+                sb.append("\"name\":\"").append(escapeJson(tool.name())).append("\",");
+                sb.append("\"description\":\"").append(escapeJson(tool.description())).append("\",");
+                sb.append("\"parameters\":").append(writeJson(tool.inputSchema()));
+                sb.append("}}");
+            }
+            sb.append("]");
+        }
         if (stream) {
             sb.append(",\"stream\":true");
         }
@@ -280,6 +292,54 @@ public class OpenAiAdapter implements ProviderAdapter {
                 "  }");
         sb.append("}");
         return sb.toString();
+    }
+
+    /**
+     * 序列化单条消息。支持三种形态：
+     * <ul>
+     *   <li>assistant 携带 toolCalls：content 可空，附 tool_calls 数组</li>
+     *   <li>role=tool：附 tool_call_id 关联工具调用</li>
+     *   <li>普通消息：只有 role + content</li>
+     * </ul>
+     */
+    private void appendMessageJson(StringBuilder sb, ChatRequest.Message msg) {
+        sb.append("{\"role\":\"").append(escapeJson(msg.role())).append("\"");
+        if (msg.toolCalls() != null && !msg.toolCalls().isEmpty()) {
+            sb.append(",\"content\":")
+                    .append(msg.content() != null ? "\"" + escapeJson(msg.content()) + "\"" : "null");
+            sb.append(",\"tool_calls\":[");
+            for (int i = 0; i < msg.toolCalls().size(); i++) {
+                ChatRequest.ToolCall tc = msg.toolCalls().get(i);
+                if (i > 0) sb.append(",");
+                sb.append("{\"id\":\"").append(escapeJson(tc.id())).append("\",");
+                sb.append("\"type\":\"function\",");
+                sb.append("\"function\":{\"name\":\"").append(escapeJson(tc.name())).append("\",");
+                sb.append("\"arguments\":\"").append(escapeJson(tc.arguments() != null ? tc.arguments() : "{}"))
+                        .append("\"}}");
+            }
+            sb.append("]");
+        } else if ("tool".equals(msg.role())) {
+            sb.append(",\"tool_call_id\":\"").append(escapeJson(msg.toolCallId())).append("\"");
+            sb.append(",\"content\":\"").append(escapeJson(msg.content())).append("\"");
+        } else {
+            sb.append(",\"content\":\"").append(escapeJson(msg.content())).append("\"");
+        }
+        sb.append("}");
+    }
+
+    /**
+     * 用 ObjectMapper 序列化 JSON 结构（工具入参 schema 等），失败时返回 "{}"。
+     */
+    protected String writeJson(Object value) {
+        if (value == null) {
+            return "{}";
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            log.warn("[OpenAI] json serialize failed: {}", e.getMessage());
+            return "{}";
+        }
     }
 
     protected String escapeJson(String s) {
@@ -294,19 +354,52 @@ public class OpenAiAdapter implements ProviderAdapter {
     private ChatResponse parseChatResponse(String response) {
         try {
             JsonNode root = objectMapper.readTree(response);
-            String content = root.path("choices").path(0).path("message").path("content").asText("");
-            String finish = root.path("choices").path(0).path("finish_reason").asText("stop");
+            JsonNode choice = root.path("choices").path(0);
+            JsonNode message = choice.path("message");
+            String content = message.path("content").asText("");
+            String finish = choice.path("finish_reason").asText("stop");
             int tokens = root.path("usage").path("completion_tokens").asInt(0);
 
-            ChatResponse.FinishReason reason = "length".equals(finish)
-                    ? ChatResponse.FinishReason.LENGTH
-                    : ChatResponse.FinishReason.STOP;
+            ChatResponse.FinishReason reason;
+            if ("length".equals(finish)) {
+                reason = ChatResponse.FinishReason.LENGTH;
+            } else if ("tool_calls".equals(finish)) {
+                reason = ChatResponse.FinishReason.TOOL_CALLS;
+            } else {
+                reason = ChatResponse.FinishReason.STOP;
+            }
 
-            return ChatResponse.of(content, reason, tokens);
+            ChatResponse.Builder builder = ChatResponse.builder()
+                    .content(content)
+                    .finishReason(reason)
+                    .completionTokens(tokens);
+            if (reason == ChatResponse.FinishReason.TOOL_CALLS) {
+                builder.toolCalls(parseToolCalls(message.path("tool_calls")));
+            }
+            return builder.build();
         } catch (Exception e) {
             log.error("[OpenAI] failed to parse chat response: {}", e.getMessage());
             return ChatResponse.error("解析响应失败: " + e.getMessage());
         }
+    }
+
+    /**
+     * 解析 OpenAI tool_calls 数组：id + function.name + function.arguments（JSON 字符串）。
+     */
+    private List<ChatRequest.ToolCall> parseToolCalls(JsonNode toolCallsNode) {
+        List<ChatRequest.ToolCall> result = new ArrayList<>();
+        if (toolCallsNode == null || !toolCallsNode.isArray()) {
+            return result;
+        }
+        for (JsonNode node : toolCallsNode) {
+            JsonNode fn = node.path("function");
+            result.add(new ChatRequest.ToolCall(
+                    node.path("id").asText(""),
+                    fn.path("name").asText(""),
+                    fn.path("arguments").asText("{}")
+            ));
+        }
+        return result;
     }
 
     /**

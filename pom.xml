@@ -43,6 +43,14 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- MCP SDK 1.1.1 内置 Jackson 3.0，其 databind 需要 jackson-annotations >= 2.19
+                 （JsonProperty.isRequired()），覆盖 Spring Boot 3.3.5 BOM 的 2.17.2，
+                 否则 MCP 连接时运行时报 NoSuchMethodError -->
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-annotations</artifactId>
+                <version>2.19.2</version>
+            </dependency>
             <!-- ===== 内部模块 ===== -->
             <dependency>
                 <groupId>com.starry</groupId>

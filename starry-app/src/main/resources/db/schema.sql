@@ -61,19 +61,30 @@ CREATE TABLE provider_health (
 -- mcp_server (MCP 工具服务器)
 -- ============================================
 CREATE TABLE mcp_server (
-    id           BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
-    name         VARCHAR(100) NOT NULL COMMENT 'MCP Server 名称',
-    type         VARCHAR(50) NOT NULL COMMENT '类型: stdio、sse、http',
-    command      VARCHAR(500) COMMENT '启动命令',
-    env_config   JSON COMMENT '环境变量配置',
-    status       TINYINT NOT NULL DEFAULT 0 COMMENT '状态: 0=禁用 1=启用',
-    deleted      TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除: 0=正常 1=删除',
-    created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-    updated_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    INDEX idx_mcp_server_deleted (deleted),
-    INDEX idx_mcp_server_status (status),
-    INDEX idx_mcp_server_type (type)
+    id          BIGINT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    name        VARCHAR(100)    NOT NULL,
+    endpoint    VARCHAR(500)    NOT NULL,
+    description VARCHAR(500)    DEFAULT '',
+    enabled     TINYINT         NOT NULL DEFAULT 1,
+    deleted     TINYINT         NOT NULL DEFAULT 0,
+    created_at  DATETIME        NOT NULL,
+    updated_at  DATETIME        NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='MCP Server 配置表';
+
+-- ============================================
+-- mcp_tool (MCP Server 暴露的工具，连通性测试时同步)
+-- ============================================
+CREATE TABLE mcp_tool (
+    id           BIGINT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    server_id    BIGINT          NOT NULL COMMENT '所属 MCP Server ID',
+    name         VARCHAR(100)    NOT NULL COMMENT '工具名称',
+    description  VARCHAR(500)    DEFAULT '' COMMENT '工具描述',
+    input_schema JSON            COMMENT '入参 JSON Schema',
+    deleted      TINYINT         NOT NULL DEFAULT 0,
+    created_at   DATETIME        NOT NULL,
+    updated_at   DATETIME        NOT NULL,
+    INDEX idx_mcp_tool_server_id (server_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='MCP 工具表';
 
 -- ============================================
 -- agent (Agent 配置)
@@ -102,7 +113,7 @@ CREATE TABLE agent (
 CREATE TABLE agent_tool (
     id            BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     agent_id      BIGINT NOT NULL,
-    tool_id       BIGINT NOT NULL COMMENT '关联 mcp_server.id',
+    tool_id       BIGINT NOT NULL COMMENT '关联 mcp_tool.id',
     created_at    DATETIME NOT NULL,
     UNIQUE KEY uk_agent_tool (agent_id, tool_id),
     INDEX idx_agent_tool_agent_id (agent_id)

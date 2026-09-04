@@ -24,6 +24,11 @@
             <artifactId>lombok</artifactId>
             <optional>true</optional>
         </dependency>
-        <!-- MCP SDK（如 Spring AI MCP / modelcontextprotocol Java SDK）在实现阶段按需引入 -->
+        <!-- MCP Java SDK：连通性测试、工具列表、工具调用 -->
+        <dependency>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp</artifactId>
+            <version>1.1.1</version>
+        </dependency>
     </dependencies>
 </project>
