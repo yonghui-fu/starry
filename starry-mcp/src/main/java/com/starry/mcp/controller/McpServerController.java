@@ -3,6 +3,7 @@ package com.starry.mcp.controller;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.starry.common.dto.PageResult;
 import com.starry.common.dto.Result;
+import com.starry.mcp.dto.McpDebugVO;
 import com.starry.mcp.dto.McpServerDetailDTO;
 import com.starry.mcp.dto.McpServerListDTO;
 import com.starry.mcp.dto.McpServerTestVO;
@@ -12,7 +13,10 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -89,6 +93,14 @@ public class McpServerController {
         return mcpServerService.testConnection(id);
     }
 
+    /**
+     * 调试调用工具（复用 McpClientService.callTool）
+     */
+    @PostMapping("/{id}/debug")
+    public Result<McpDebugVO> debug(@PathVariable Long id, @Valid @RequestBody McpDebugRequest request) {
+        return Result.ok(mcpServerService.debugTool(id, request.toolName(), request.arguments()));
+    }
+
     // ========== Request DTO ==========
 
     public record McpServerCreateRequest(
@@ -122,5 +134,14 @@ public class McpServerController {
             server.setEnabled(enabled);
             return server;
         }
+    }
+
+    /**
+     * 调试调用工具请求
+     */
+    public record McpDebugRequest(
+            @NotBlank(message = "工具名称不能为空") @Size(max = 200, message = "工具名称最多200字符") String toolName,
+            @NotNull(message = "工具参数不能为空") Map<String, Object> arguments
+    ) {
     }
 }

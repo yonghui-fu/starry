@@ -34,6 +34,17 @@ export interface McpTool {
 }
 
 /**
+ * 可用工具列表项（启用 Server 下的工具，供 Agent 工具绑定选择）
+ */
+export interface McpToolListItem {
+  id: number
+  serverId: number
+  serverName: string
+  name: string
+  description?: string
+}
+
+/**
  * MCP Server 详情（含工具列表）
  */
 export interface McpServerDetail {
@@ -111,3 +122,31 @@ export const deleteMcpServer = (id: number) =>
  */
 export const testMcpServer = (id: number) =>
   post<McpServerTestResult>(`/v1/mcp-servers/${id}/test`)
+
+/**
+ * 调试调用工具请求
+ */
+export interface McpDebugRequest {
+  toolName: string
+  arguments: Record<string, any>
+}
+
+/**
+ * 调试调用工具结果
+ */
+export interface McpDebugResult {
+  result: string
+  elapsedMs: number
+}
+
+/**
+ * 调试调用工具
+ */
+export const debugMcpTool = (id: number, data: McpDebugRequest) =>
+  post<McpDebugResult>(`/v1/mcp-servers/${id}/debug`, data)
+
+/**
+ * 查询可用工具列表（启用 Server 下的全部工具）
+ */
+export const getAvailableMcpTools = () =>
+  get<McpToolListItem[]>('/v1/mcp-tools')

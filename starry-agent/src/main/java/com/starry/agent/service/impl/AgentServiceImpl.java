@@ -1,6 +1,7 @@
 package com.starry.agent.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.starry.agent.dto.AgentDetailDTO;
 import com.starry.agent.entity.Agent;
@@ -156,7 +157,16 @@ public class AgentServiceImpl implements AgentService {
         checkWorkflowExists(agent.getWorkflowId());
 
         agent.setId(id);
-        agentMapper.updateById(agent);
+        LambdaUpdateWrapper<Agent> wrapper = new LambdaUpdateWrapper<Agent>()
+                .eq(Agent::getId, id);
+        // updateById 默认忽略 null 字段，可空绑定字段为 null 时需显式 set，否则无法解除知识库/工作流绑定
+        if (agent.getWorkflowId() == null) {
+            wrapper.set(Agent::getWorkflowId, null);
+        }
+        if (agent.getKnowledgeBaseId() == null) {
+            wrapper.set(Agent::getKnowledgeBaseId, null);
+        }
+        agentMapper.update(agent, wrapper);
         return agentMapper.selectById(id);
     }
 

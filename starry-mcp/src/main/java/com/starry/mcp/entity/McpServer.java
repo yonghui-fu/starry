@@ -19,7 +19,7 @@ public class McpServer extends BaseEntity {
     private String name;
 
     /**
-     * 服务端点地址（streamable HTTP）
+     * 服务端点地址：以 /sse 结尾走 SSE 传输，否则视为 Streamable HTTP 基地址（自动补 /mcp）
      */
     private String endpoint;
 

@@ -2,10 +2,13 @@ package com.starry.mcp.service;
 
 import com.starry.common.dto.PageResult;
 import com.starry.common.dto.Result;
+import com.starry.mcp.dto.McpDebugVO;
 import com.starry.mcp.dto.McpServerDetailDTO;
 import com.starry.mcp.dto.McpServerListDTO;
 import com.starry.mcp.dto.McpServerTestVO;
 import com.starry.mcp.entity.McpServer;
+
+import java.util.Map;
 
 /**
  * MCP Server Service 接口
@@ -41,4 +44,9 @@ public interface McpServerService {
      * 连通性测试：调 tools/list，成功则同步工具到 mcp_tool 表
      */
     Result<McpServerTestVO> testConnection(Long id);
+
+    /**
+     * 调试调用工具：复用 McpClientService.callTool()，返回结果文本与耗时
+     */
+    McpDebugVO debugTool(Long id, String toolName, Map<String, Object> arguments);
 }

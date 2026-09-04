@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { Plus } from '@element-plus/icons-vue'
 import {
   getMcpServerList,
@@ -17,6 +18,8 @@ import StarryTable from '@/components/StarryTable.vue'
 import StarryFormDialog from '@/components/StarryFormDialog.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { notifySuccess } from '@/utils/notify'
+
+const router = useRouter()
 
 const tableRef = ref<any>()
 const dialogRef = ref<any>()
@@ -37,7 +40,7 @@ const columns = [
   { label: '状态', prop: 'enabled', width: 100, slot: 'status' },
   { label: '工具数', prop: 'toolCount', width: 100 },
   { label: '创建时间', prop: 'createdAt', width: 180, class: 'hidden-col' },
-  { label: '操作', width: 220, slot: 'action' }
+  { label: '操作', width: 270, slot: 'action' }
 ]
 
 const { confirm } = useConfirm()
@@ -59,6 +62,10 @@ const handleEdit = (row: McpServerListItem) => {
   }
   dialogVisible.value = true
   setTimeout(() => dialogRef.value?.open(editingServer.value))
+}
+
+const handleDetail = (row: McpServerListItem) => {
+  router.push(`/mcp/${row.id}`)
 }
 
 const handleDelete = (row: McpServerListItem) => {
@@ -139,7 +146,8 @@ const handleSubmit = async (data: McpServerFormData) => {
         </el-tag>
       </template>
       <template #action="{ row }">
-        <el-button type="primary" link size="small" @click="handleEdit(row)">编辑</el-button>
+        <el-button type="primary" link size="small" @click="handleDetail(row)">详情</el-button>
+        <el-button type="primary" link size="small" style="margin-left: 8px" @click="handleEdit(row)">编辑</el-button>
         <el-button type="success" link size="small" style="margin-left: 8px" @click="handleTest(row)">测试</el-button>
         <el-button type="warning" link size="small" style="margin-left: 8px" @click="handleViewTools(row)">工具</el-button>
         <el-button type="danger" link size="small" style="margin-left: 8px" @click="handleDelete(row)">删除</el-button>
@@ -159,7 +167,7 @@ const handleSubmit = async (data: McpServerFormData) => {
           <el-input v-model="form.name" placeholder="请输入 MCP Server 名称" />
         </el-form-item>
         <el-form-item label="端点地址" prop="endpoint" :rules="{ required: true, message: '请输入端点地址', trigger: 'blur' }">
-          <el-input v-model="form.endpoint" placeholder="http://localhost:9000/mcp" />
+          <el-input v-model="form.endpoint" placeholder="http://localhost:9000/mcp（SSE 以 /sse 结尾）" />
         </el-form-item>
         <el-form-item label="描述" prop="description">
           <el-input v-model="form.description" type="textarea" :rows="3" placeholder="请输入描述" />

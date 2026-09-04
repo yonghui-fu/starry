@@ -1,5 +1,6 @@
 package com.starry.mcp.service;
 
+import com.starry.mcp.dto.McpToolListItemDTO;
 import com.starry.mcp.entity.McpTool;
 
 import java.util.List;
@@ -23,4 +24,9 @@ public interface McpToolService {
      * 查询某 Server 下的全部工具
      */
     List<McpTool> listByServerId(Long serverId);
+
+    /**
+     * 查询所有启用 Server 下的可用工具（含 Server 名称，供工具绑定选择）
+     */
+    List<McpToolListItemDTO> listAvailable();
 }

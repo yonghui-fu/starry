@@ -3,6 +3,7 @@ package com.starry.mcp.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.starry.common.exception.BizException;
 import com.starry.common.exception.ErrorCode;
+import com.starry.mcp.dto.McpToolListItemDTO;
 import com.starry.mcp.entity.McpServer;
 import com.starry.mcp.entity.McpTool;
 import com.starry.mcp.mapper.McpServerMapper;
@@ -12,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -70,5 +72,34 @@ public class McpToolServiceImpl implements McpToolService {
                 new LambdaQueryWrapper<McpTool>()
                         .eq(McpTool::getServerId, serverId)
         );
+    }
+
+    @Override
+    public List<McpToolListItemDTO> listAvailable() {
+        // 启用中的 Server（工具绑定时要求 Server 启用，保持一致）
+        List<McpServer> servers = mcpServerMapper.selectList(
+                new LambdaQueryWrapper<McpServer>()
+                        .eq(McpServer::getEnabled, 1)
+        );
+        if (servers.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, String> serverNames = servers.stream()
+                .collect(Collectors.toMap(McpServer::getId, McpServer::getName));
+
+        List<McpTool> tools = mcpToolMapper.selectList(
+                new LambdaQueryWrapper<McpTool>()
+                        .in(McpTool::getServerId, serverNames.keySet())
+                        .orderByAsc(McpTool::getName)
+        );
+
+        return tools.stream()
+                .map(t -> new McpToolListItemDTO(
+                        t.getId(),
+                        t.getServerId(),
+                        serverNames.get(t.getServerId()),
+                        t.getName(),
+                        t.getDescription()))
+                .collect(Collectors.toList());
     }
 }

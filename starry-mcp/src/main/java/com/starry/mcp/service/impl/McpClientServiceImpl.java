@@ -7,7 +7,9 @@ import com.starry.mcp.mapper.McpServerMapper;
 import com.starry.mcp.service.McpClientService;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
+import io.modelcontextprotocol.client.transport.HttpClientSseClientTransport;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
+import io.modelcontextprotocol.spec.McpClientTransport;
 import io.modelcontextprotocol.spec.McpSchema;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -106,13 +108,18 @@ public class McpClientServiceImpl implements McpClientService {
     }
 
     /**
-     * 创建并初始化 McpSyncClient（streamable HTTP 传输）
+     * 创建并初始化 McpSyncClient。
+     * 端点以 /sse 结尾走 SSE 传输（旧规范），否则走 Streamable HTTP（新规范，SDK 自动补 /mcp）。
      */
     private McpSyncClient createClient(McpServer server) {
-        HttpClientStreamableHttpTransport transport = HttpClientStreamableHttpTransport
-                .builder(server.getEndpoint())
-                .connectTimeout(Duration.ofMillis(connectTimeoutMs))
-                .build();
+        String endpoint = server.getEndpoint();
+        McpClientTransport transport = endpoint.endsWith("/sse")
+                ? HttpClientSseClientTransport.builder(endpoint)
+                        .connectTimeout(Duration.ofMillis(connectTimeoutMs))
+                        .build()
+                : HttpClientStreamableHttpTransport.builder(endpoint)
+                        .connectTimeout(Duration.ofMillis(connectTimeoutMs))
+                        .build();
         McpSyncClient client = McpClient.sync(transport)
                 .requestTimeout(Duration.ofMillis(requestTimeoutMs))
                 .build();

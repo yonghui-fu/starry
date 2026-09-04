@@ -6,6 +6,7 @@ import com.starry.common.dto.PageResult;
 import com.starry.common.dto.Result;
 import com.starry.common.exception.BizException;
 import com.starry.common.exception.ErrorCode;
+import com.starry.mcp.dto.McpDebugVO;
 import com.starry.mcp.dto.McpServerDetailDTO;
 import com.starry.mcp.dto.McpServerListDTO;
 import com.starry.mcp.dto.McpServerTestVO;
@@ -150,6 +151,14 @@ public class McpServerServiceImpl implements McpServerService {
             String message = e instanceof BizException biz ? biz.getMessage() : e.getMessage();
             return Result.ok(McpServerTestVO.failure(message));
         }
+    }
+
+    @Override
+    public McpDebugVO debugTool(Long id, String toolName, Map<String, Object> arguments) {
+        requireServer(id);
+        long start = System.currentTimeMillis();
+        String result = mcpClientService.callTool(id, toolName, arguments);
+        return new McpDebugVO(result, System.currentTimeMillis() - start);
     }
 
     /**

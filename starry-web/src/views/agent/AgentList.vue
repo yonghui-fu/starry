@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
-import { getAgentList, getAgentDetail, createAgent, updateAgent, deleteAgent, type Agent, type AgentDetailDTO, type AgentCreateDTO, type AgentUpdateDTO } from '@/api/agent'
+import { getAgentList, getAgentDetail, createAgent, updateAgent, deleteAgent, replaceAgentTools, type Agent, type AgentCreateDTO, type AgentUpdateDTO } from '@/api/agent'
 import { getProviderList } from '@/api/provider'
 import { getKnowledgeBaseList } from '@/api/knowledge'
 import { getWorkflowList } from '@/api/workflow'
+import { getAvailableMcpTools, type McpToolListItem } from '@/api/mcp'
 import { ElMessage } from 'element-plus'
 import StarryTable from '@/components/StarryTable.vue'
 import StarryFormDialog from '@/components/StarryFormDialog.vue'
@@ -16,7 +17,10 @@ const dialogRef = ref<any>()
 const dialogVisible = ref(false)
 const toolsDialogVisible = ref(false)
 const editingAgentId = ref<number | undefined>()
-const currentAgentTools = ref<AgentDetailDTO['tools']>([])
+const toolsLoading = ref(false)
+const savingTools = ref(false)
+const availableTools = ref<McpToolListItem[]>([])
+const selectedToolIds = ref<number[]>([])
 const editingAgent = ref<AgentCreateDTO | undefined>()
 const modelConfigOptions = ref<{ label: string; value: number }[]>([])
 const knowledgeBaseOptions = ref<{ label: string; value: number }[]>([])
@@ -122,14 +126,53 @@ const handleDelete = (row: Agent) => {
   }).catch(() => {})
 }
 
+// 按 Server 分组，供下拉分组展示
+const toolGroups = computed(() => {
+  const groups: { serverId: number; serverName: string; tools: McpToolListItem[] }[] = []
+  const groupMap = new Map<number, (typeof groups)[number]>()
+  for (const tool of availableTools.value) {
+    let group = groupMap.get(tool.serverId)
+    if (!group) {
+      group = { serverId: tool.serverId, serverName: tool.serverName, tools: [] }
+      groupMap.set(tool.serverId, group)
+      groups.push(group)
+    }
+    group.tools.push(tool)
+  }
+  return groups
+})
+
 const handleManageTools = async (row: Agent) => {
+  editingAgentId.value = row.id
+  toolsDialogVisible.value = true
+  toolsLoading.value = true
   try {
-    const detail = await getAgentDetail(row.id!)
-    editingAgentId.value = row.id
-    currentAgentTools.value = detail.tools || []
-    toolsDialogVisible.value = true
+    const [detail, available] = await Promise.all([
+      getAgentDetail(row.id!),
+      getAvailableMcpTools()
+    ])
+    availableTools.value = available
+    // 已绑定工具中过滤掉已下线/所属 Server 禁用的（保存即全量解绑）
+    const availableIds = new Set(available.map((t) => t.id))
+    selectedToolIds.value = (detail.tools || []).map((t) => t.id).filter((id) => availableIds.has(id))
   } catch {
     ElMessage.error('获取工具列表失败')
+  } finally {
+    toolsLoading.value = false
+  }
+}
+
+const handleSaveTools = async () => {
+  if (editingAgentId.value == null) return
+  savingTools.value = true
+  try {
+    await replaceAgentTools(editingAgentId.value, { toolIds: selectedToolIds.value })
+    notifySuccess('工具配置已保存')
+    toolsDialogVisible.value = false
+  } catch {
+    // 业务错误已由 request 拦截器提示
+  } finally {
+    savingTools.value = false
   }
 }
 
@@ -266,25 +309,38 @@ const handleSubmit = async (data: any) => {
     </StarryFormDialog>
 
     <!-- 工具配置对话框 -->
-    <el-dialog v-model="toolsDialogVisible" title="配置工具" width="500px" destroy-on-close>
-      <div v-if="currentAgentTools.length === 0" style="text-align: center; padding: 20px; color: #909399;">
-        暂无绑定的工具（MCP 模块完成后可配置）<br/>
-        当前工具 ID 列表: []
-      </div>
-      <div v-else>
-        <el-tag
-          v-for="tool in currentAgentTools"
-          :key="tool.id"
-          type="success"
-          style="margin-right: 8px; margin-bottom: 8px"
-          closable
-          @close="() => {}"
+    <el-dialog v-model="toolsDialogVisible" title="配置工具" width="560px" destroy-on-close>
+      <el-select
+        v-model="selectedToolIds"
+        v-loading="toolsLoading"
+        multiple
+        filterable
+        placeholder="选择要绑定的 MCP 工具"
+        style="width: 100%"
+        :multiple-limit="10"
+      >
+        <el-option-group
+          v-for="group in toolGroups"
+          :key="group.serverId"
+          :label="group.serverName"
         >
-          {{ tool.name }} ({{ tool.type }})
-        </el-tag>
+          <el-option
+            v-for="tool in group.tools"
+            :key="tool.id"
+            :label="tool.name"
+            :value="tool.id"
+          >
+            <span>{{ tool.name }}</span>
+            <span style="float: right; color: #909399; font-size: 12px; margin-left: 12px">{{ tool.description }}</span>
+          </el-option>
+        </el-option-group>
+      </el-select>
+      <div style="margin-top: 8px; font-size: 12px; color: #909399;">
+        最多绑定 10 个工具（与后端 agent.max-tool-count 一致），保存后全量替换
       </div>
       <template #footer>
-        <el-button @click="toolsDialogVisible = false">关闭</el-button>
+        <el-button @click="toolsDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingTools" @click="handleSaveTools">保存</el-button>
       </template>
     </el-dialog>
   </div>
