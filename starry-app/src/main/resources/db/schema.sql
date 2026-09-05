@@ -201,7 +201,7 @@ CREATE TABLE document (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='文档';
 
 -- ============================================
--- document_chunk (文档分块)
+-- document_chunk (文档分块) pgvectpr
 -- ============================================
 CREATE TABLE document_chunk (
     id                BIGSERIAL    PRIMARY KEY,
