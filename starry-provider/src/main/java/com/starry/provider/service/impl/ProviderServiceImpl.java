@@ -17,6 +17,7 @@ import com.starry.provider.mapper.ProviderHealthMapper;
 import com.starry.provider.mapper.ProviderMapper;
 import com.starry.provider.adapter.ProviderAdapterFactory;
 import com.starry.provider.service.ModelConfigService;
+import com.starry.provider.util.AuthConfigMasker;
 import com.starry.provider.service.ProviderService;
 import okhttp3.OkHttpClient;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -98,6 +99,7 @@ public class ProviderServiceImpl implements ProviderService {
                             .eq(ProviderHealth::getProviderId, provider.getId())
             );
             String healthStatus = health != null ? health.getStatus() : "UNKNOWN";
+            provider.setAuthConfig(AuthConfigMasker.mask(provider.getAuthConfig()));
             return new ProviderListDTO(provider, modelCount, healthStatus, modelList);
         }).toList();
 
@@ -131,6 +133,7 @@ public class ProviderServiceImpl implements ProviderService {
                         .eq(ProviderHealth::getProviderId, id)
         );
 
+        provider.setAuthConfig(AuthConfigMasker.mask(provider.getAuthConfig()));
         return new ProviderDetailDTO(provider, modelConfigs, health);
     }
 
@@ -170,8 +173,13 @@ public class ProviderServiceImpl implements ProviderService {
 
     @Override
     public Result<ConnectionTestVO> testConnection(Long id) {
-        ProviderDetailDTO detail = getById(id);
-        ConnectionTestVO vo = testConnection(detail.getProvider()).getData();
+        // 直接从 DB 取原始 Provider（不走 getById，避免被 authConfig 打码，
+        // 否则 adapter 会拿到 *** 形式的 key，鉴权失败）
+        Provider provider = providerMapper.selectById(id);
+        if (provider == null || provider.getDeleted() != 0) {
+            throw new BizException(ErrorCode.PROVIDER_NOT_FOUND);
+        }
+        ConnectionTestVO vo = testConnection(provider).getData();
         // 连通性测试成功后，自动保存模型列表
         if (vo != null && vo.success() && vo.modelList() != null && !vo.modelList().isEmpty()) {
             try {
