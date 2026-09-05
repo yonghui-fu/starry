@@ -1,0 +1,101 @@
+# =============================================================================
+# Starry Docker Compose
+# =============================================================================
+# 编排本仓库自管的两服务：backend + frontend
+# MySQL / Redis / pgvector 视为外部服务，通过 .env 中的连接地址访问。
+#
+# 使用：
+#   cd deploy
+#   cp .env.example .env      # 按实际情况修改连接信息
+#   docker compose up -d      # 启动（自动构建镜像）
+#   docker compose logs -f    # 查看日志
+#
+# 重建镜像：
+#   docker compose build
+#
+# 停止：
+#   docker compose down
+# =============================================================================
+
+services:
+
+  # ---------- 后端（Spring Boot） ----------
+  backend:
+    build:
+      context: ..                     # 仓库根目录（后端 Dockerfile 要 COPY 各 module 源码）
+      dockerfile: deploy/Dockerfile
+    image: starry/backend:latest
+    container_name: starry-backend
+    restart: unless-stopped
+
+    # 后端通过同一 compose 网络访问前端；本地 Vite 开发（3000）需要直连后端时取消下行注释
+    ports:
+      - "8080:8080"
+
+    environment:
+      SERVER_PORT: 8080
+
+      # ----- MySQL（业务数据） -----
+      # application.yml 通过 ${MYSQL_*:默认值} 读取这些变量（本地开发时回落默认值）。
+      # 连接失败会在后端启动时报错退出，由 restart: unless-stopped 自动拉起重试。
+      MYSQL_HOST:     ${MYSQL_HOST:-}
+      MYSQL_PORT:     ${MYSQL_PORT:-3306}
+      MYSQL_DB:       ${MYSQL_DB:-starry}
+      MYSQL_USER:     ${MYSQL_USER:-}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-}
+
+      # ----- PostgreSQL + pgvector（向量库） -----
+      PG_HOST:     ${PG_HOST:-}
+      PG_PORT:     ${PG_PORT:-5432}
+      PG_DB:       ${PG_DB:-starry}
+      PG_USER:     ${PG_USER:-}
+      PG_PASSWORD: ${PG_PASSWORD:-}
+
+      # ----- Redis（缓存 + 对话上下文） -----
+      REDIS_HOST:     ${REDIS_HOST:-}
+      REDIS_PORT:     ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_DB:       ${REDIS_DB:-0}
+
+      # ----- JVM 参数 -----
+      # 用 JAVA_TOOL_OPTIONS（JVM 自动读取），覆盖镜像内默认值；
+      # JAVA_OPTS 只有 Tomcat 脚本会读，对 java -jar 无效
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError}
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # Spring Boot 冷启动较慢，留 60s 启动窗口避免被误判未就绪
+      start_period: 60s
+
+    networks:
+      - starry-net
+
+  # ---------- 前端（Vue 3 + Nginx） ----------
+  frontend:
+    build:
+      context: ..                          # 仓库根目录
+      dockerfile: deploy/web/Dockerfile
+    image: starry/frontend:latest
+    container_name: starry-frontend
+    restart: unless-stopped
+
+    ports:
+      - "8088:80"                          # 宿主机 8088 → 容器 80，按需调整
+
+    environment:
+      # 同 compose 网络内，直接用服务名 + 端口访问后端
+      BACKEND_UPSTREAM: backend:8080
+
+    depends_on:
+      backend:
+        condition: service_healthy        # 等后端 healthcheck 通过再启动
+
+    networks:
+      - starry-net
+
+networks:
+  starry-net:
+    driver: bridge

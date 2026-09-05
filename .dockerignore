@@ -1,0 +1,35 @@
+# =============================================================================
+# Docker 构建上下文忽略（backend / frontend 共用，构建上下文 = 仓库根目录）
+# =============================================================================
+
+# VCS
+.git
+
+# Maven 本地构建产物：镜像内由 Maven 重新构建
+# （不排除会把本地 target/ 混进 COPY 层，浪费传输且带入旧产物）
+**/target
+
+# 前端依赖与产物：镜像内 npm ci / npm run build 重新生成
+node_modules
+starry-web/dist
+starry-web/.vite
+
+# 日志与临时目录
+*.log
+logs
+temp
+tmp
+
+# 本地上传文件：运行时数据，不进镜像
+upload
+
+# 本地环境变量与密钥：绝不能进镜像
+# （docker compose 读取 .env 是宿主机行为，不受此影响）
+.env
+*.env.local
+
+# IDE / 编辑器 / 系统文件
+.idea
+.vscode
+*.iml
+.DS_Store

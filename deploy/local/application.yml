@@ -1,0 +1,89 @@
+spring:
+  application:
+    name: starry-app
+
+  # ===== MySQL：业务数据 =====
+  # 优先级：MYSQL_URL（整体覆盖） > MYSQL_HOST/PORT/DB/USER/PASSWORD（逐项覆盖）> 内置默认值
+  datasource:
+    hikari:
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      jdbc-url: ${MYSQL_URL:jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DB:hify}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true}
+      username: ${MYSQL_USER:root}
+      password: ${MYSQL_PASSWORD:}
+
+  # ===== PostgreSQL：向量数据库（pgvector） =====
+  pg:
+    driver-class-name: org.postgresql.Driver
+    jdbc-url: ${PG_URL:jdbc:postgresql://${PG_HOST:127.0.0.1}:${PG_PORT:5432}/${PG_DB:starry}}
+    username: ${PG_USER:root}
+    password: ${PG_PASSWORD:}
+
+  # ===== Redis：缓存 + 对话上下文 =====
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DB:0}
+      timeout: 5s
+  cache:
+    redis:
+      time-to-live: 30m
+      key-prefix: hify
+
+# 服务端口
+server:
+  port: ${SERVER_PORT:8080}
+
+# ===== Chat 配置 =====
+chat:
+  sse:
+    # SSE 流超时：工作流多节点串行执行耗时较长，放宽到 5 分钟
+    timeout-ms: 300000
+    # SSE 心跳间隔：工作流执行期间周期发送心跳帧保持连接
+    heartbeat-interval-ms: 15000
+  llm:
+    # 流式 LLM 单次读超时：流在某次读取上停滞超过该时长判定挂起并中止（0=不超时）
+    stream-read-timeout-ms: 120000
+  workflow:
+    # 工作流结果流式推送：开启后最终输出节点的 LLM 增量实时推送，关闭后退化为执行完成后整帧推送
+    stream-enabled: true
+
+mybatis-plus:
+  configuration:
+    # 下划线字段映射驼峰属性，与数据库规范（小写下划线）保持一致
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: true
+
+# ===== MCP 配置 =====
+mcp:
+  client:
+    # 建立连接超时
+    connect-timeout-ms: 10000
+    # 单次请求（tools/list、tools/call）超时
+    request-timeout-ms: 10000
+
+# ===== Agent 配置 =====
+agent:
+  # 单个 Agent 最多绑定工具数（防止 tools 参数过长影响 LLM 效果）
+  max-tool-count: 10
+
+# ===== Resilience4j 熔断器配置 =====
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 30s
+        permittedNumberOfCallsInHalfOpenState: 3
+        slidingWindowType: COUNT_BASED
+        minimumNumberOfCalls: 10
+        recordExceptions:
+          - java.io.IOException
+          - java.util.concurrent.TimeoutException
+          - org.springframework.web.client.RestClientException
+    instances:
+      default:
+        baseConfig: default

@@ -1,0 +1,65 @@
+upstream starry_backend {
+    server ${BACKEND_UPSTREAM};
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # gzip 关闭：避免 SSE / 大 JSON 流式响应被压缩缓冲
+    gzip off;
+
+    # 静态资源 + SPA 路由 fallback
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # 静态资源缓存
+    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    # ============ API 反向代理 ============
+    location /api/ {
+        # 文档上传接口（POST /knowledge-bases/{id}/documents）
+        # 注：Spring Boot 默认 multipart 上限 1MB，真正瓶颈在后端，这里放宽防 413
+        client_max_body_size 10m;
+
+        proxy_pass http://starry_backend;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # 长超时：
+        # - 对话 SSE 流 300s（chat.sse.timeout-ms）
+        # - 流式 LLM 单次读 120s（chat.llm.stream-read-timeout-ms）
+        # - 同步 LLM 读超时 120s
+        # 留余量，统一给 300s
+        proxy_connect_timeout 10s;
+        proxy_send_timeout    300s;
+        proxy_read_timeout    300s;
+
+        # ============ SSE 关键配置 ============
+        # 关闭代理缓冲：数据立刻 flush 给客户端，否则前端看到的就是延迟的 chunk
+        proxy_buffering off;
+        proxy_cache off;
+
+        # 双保险：即使上游还有别的反代层，也要求其不要缓冲
+        add_header X-Accel-Buffering no;
+
+        # HTTP/1.1 + 清空 Connection，配合 upstream keepalive 减少握手
+        proxy_set_header Connection "";
+
+        # 启用分块传输编码，SSE 标准方式
+        chunked_transfer_encoding on;
+    }
+}

@@ -8,6 +8,9 @@ BACKEND_PID_FILE := $(PID_DIR)/backend.pid
 FRONTEND_PID_FILE := $(PID_DIR)/frontend.pid
 BACKEND_JAR := $(BACKEND_DIR)/starry-app/target/starry-app-*.jar
 
+# 本地部署模板（start.sh / stop.sh / application.yml 等）
+DEPLOY_DIR := $(BACKEND_DIR)/deploy/local
+
 # 后端配置
 MYSQL_HOST ?= 192.168.1.102
 MYSQL_PORT ?= 3306
@@ -143,7 +146,7 @@ clean:
 	@rm -rf $(BACKEND_DIR)/starry-app.log
 	@$(call log_info,清理完成)
 
-# 打包成可分发的 tar.gz
+# 打包成可分发的 tar.gz（含后端 jar、前端 dist、启动/停止脚本、配置模板）
 package: build
 	@$(call log_info,打包分发文件...)
 	@mkdir -p $(DIST_DIR)
@@ -153,7 +156,21 @@ package: build
 		exit 1; \
 	fi
 	@cp $$JAR $(DIST_DIR)/
+	@if [ ! -d "$(FRONTEND_DIR)/dist" ]; then \
+		$(call log_error,未找到前端 dist，请确认 build-frontend 成功); \
+		exit 1; \
+	fi
 	@cp -r $(FRONTEND_DIR)/dist $(DIST_DIR)/
+	@if [ -d $(DEPLOY_DIR) ]; then \
+		cp $(DEPLOY_DIR)/start.sh $(DIST_DIR)/; \
+		cp $(DEPLOY_DIR)/stop.sh $(DIST_DIR)/; \
+		cp $(DEPLOY_DIR)/application.yml $(DIST_DIR)/; \
+		cp $(DEPLOY_DIR)/config.env.example $(DIST_DIR)/; \
+		cp $(DEPLOY_DIR)/README.md $(DIST_DIR)/; \
+		chmod +x $(DIST_DIR)/start.sh $(DIST_DIR)/stop.sh; \
+	else \
+		$(call log_warn,$(DEPLOY_DIR) 不存在，跳过部署脚本和配置模板); \
+	fi
 	@cd $(BACKEND_DIR) && tar -czvf $(DIST_DIR).tar.gz -C dist $(PACKAGE_NAME)
 	@rm -rf $(DIST_DIR)
 	@$(call log_info,打包完成: $(DIST_DIR).tar.gz)

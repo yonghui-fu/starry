@@ -3,27 +3,29 @@ spring:
     name: starry-app
 
   # ===== MySQL：业务数据 =====
+  # 连接信息外化：容器部署时由 docker-compose 从 deploy/.env 注入 MYSQL_* 环境变量覆盖，
+  # 本地开发未设置时回落为下面的默认值
   datasource:
     hikari:
       driver-class-name: com.mysql.cj.jdbc.Driver
-      jdbc-url: jdbc:mysql://127.0.0.1:3306/hify?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
-      username: root
-      password: Root@175926xy
+      jdbc-url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DB:hify}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      username: ${MYSQL_USER:root}
+      password: ${MYSQL_PASSWORD:Root@175926xy}
 
   # ===== PostgreSQL：向量数据库（pgvector） =====
   pg:
     driver-class-name: org.postgresql.Driver
-    jdbc-url: jdbc:postgresql://localhost:5432/starry
-    username: root
-    password: Root@175926xy
+    jdbc-url: jdbc:postgresql://${PG_HOST:localhost}:${PG_PORT:5432}/${PG_DB:starry}
+    username: ${PG_USER:root}
+    password: ${PG_PASSWORD:Root@175926xy}
 
   # ===== Redis：缓存 + 对话上下文 =====
   data:
     redis:
-      host: 127.0.0.1
-      port: 6379
-      password: 175926xy
-      database: 0
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:175926xy}
+      database: ${REDIS_DB:0}
       timeout: 5s
   cache:
     redis:
