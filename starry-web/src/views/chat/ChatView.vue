@@ -298,7 +298,7 @@ onMounted(async () => {
               <!-- 用户消息：纯文本 -->
               <div v-else-if="msg.role === 'user'" class="message-content">{{ msg.content }}</div>
               <!-- AI 消息：Markdown + think 渲染 -->
-              <div v-else-if="msg.role === 'assistant'" class="message-content" v-html="renderMessageWithThink(msg.content)"></div>
+              <div v-else-if="msg.role === 'assistant'" class="message-content ai" v-html="renderMessageWithThink(msg.content)"></div>
               <div class="message-meta" v-if="msg.tokens > 0 || msg.finishReason">
                 <span v-if="msg.tokens > 0">{{ msg.tokens }} tokens</span>
                 <span v-if="msg.finishReason && msg.finishReason !== 'error'"> · {{ msg.finishReason }}</span>
@@ -508,7 +508,7 @@ onMounted(async () => {
   padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .message-item {
@@ -526,8 +526,8 @@ onMounted(async () => {
 
 .message-bubble {
   max-width: 72%;
-  padding: 10px 14px;
-  border-radius: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
   line-height: 1.6;
 }
 
@@ -585,6 +585,12 @@ onMounted(async () => {
   white-space: pre-wrap;
   word-break: break-word;
   font-size: 14px;
+  line-height: 1.6;
+}
+
+/* AI 消息是渲染好的 HTML，去掉 pre-wrap 避免把块元素间的换行符渲染成可见空行 */
+.message-content.ai {
+  white-space: normal;
 }
 
 /* Markdown 渲染样式 */
@@ -607,9 +613,9 @@ onMounted(async () => {
 
 .message-content :deep(pre) {
   background: #1e1e1e;
-  border-radius: 8px;
-  padding: 12px 16px;
-  margin: 8px 0;
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 6px 0;
   overflow-x: auto;
 }
 
@@ -618,18 +624,51 @@ onMounted(async () => {
   padding: 0;
   color: #d4d4d4;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.55;
   font-family: 'Fira Code', 'Consolas', monospace;
 }
 
 .message-content :deep(ul),
 .message-content :deep(ol) {
-  margin: 8px 0;
+  margin: 0;
   padding-left: 20px;
 }
 
 .message-content :deep(li) {
-  margin: 4px 0;
+  margin: 0;
+}
+
+.message-content :deep(h1),
+.message-content :deep(h2),
+.message-content :deep(h3),
+.message-content :deep(h4),
+.message-content :deep(h5),
+.message-content :deep(h6) {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.message-content :deep(h1) { font-size: 18px; }
+.message-content :deep(h2) { font-size: 16px; }
+.message-content :deep(h3) { font-size: 15px; }
+.message-content :deep(h4) { font-size: 14px; }
+
+/* 块级元素统一只加顶部 margin（lobotomized owl） */
+.message-content :deep(h1) + *,
+.message-content :deep(h2) + *,
+.message-content :deep(h3) + *,
+.message-content :deep(h4) + *,
+.message-content :deep(h5) + *,
+.message-content :deep(h6) + *,
+.message-content :deep(p) + *,
+.message-content :deep(ul) + *,
+.message-content :deep(ol) + *,
+.message-content :deep(pre) + *,
+.message-content :deep(blockquote) + *,
+.message-content :deep(table) + *,
+.message-content :deep(hr) + * {
+  margin-top: 4px;
 }
 
 .message-content :deep(blockquote) {
@@ -641,7 +680,7 @@ onMounted(async () => {
 }
 
 .message-content :deep(p) {
-  margin: 8px 0;
+  margin: 0;
 }
 
 .message-content :deep(p:first-child) {
@@ -692,7 +731,7 @@ onMounted(async () => {
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 
 .message-content :deep(.message-text) {
