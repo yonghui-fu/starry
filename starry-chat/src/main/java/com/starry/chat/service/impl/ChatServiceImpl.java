@@ -478,8 +478,8 @@ public class ChatServiceImpl implements ChatService {
         if (session == null || session.getDeleted() != 0) {
             throw new BizException(ErrorCode.CHAT_SESSION_NOT_FOUND);
         }
-        session.setDeleted(1);
-        chatSessionMapper.updateById(session);
+        // 必须用 deleteById，updateById 会跳过 @TableLogic 字段，导致 deleted 写不进 DB
+        chatSessionMapper.deleteById(sessionId);
         chatContextCache.clear(sessionId);
     }
 
