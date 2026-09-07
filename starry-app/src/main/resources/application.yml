@@ -39,9 +39,9 @@ server:
 # ===== Chat 配置 =====
 chat:
   sse:
-    # SSE 流超时：工作流多节点串行执行耗时较长，放宽到 5 分钟
+    # 普通对话 SSE 流超时
     timeout-ms: 300000
-    # SSE 心跳间隔：工作流执行期间周期发送心跳帧保持连接
+    # SSE 心跳间隔：执行期间周期发送心跳帧保持连接（防止代理/网关空闲超时切断）
     heartbeat-interval-ms: 15000
   llm:
     # 流式 LLM 单次读超时：流在某次读取上停滞超过该时长判定挂起并中止（0=不超时）
@@ -49,6 +49,8 @@ chat:
   workflow:
     # 工作流结果流式推送：开启后最终输出节点的 LLM 增量实时推送，关闭后退化为执行完成后整帧推送
     stream-enabled: true
+    # 绑定工作流的会话 SSE 流超时：工作流多节点串行执行耗时较长，放宽到 30 分钟
+    sse-timeout-ms: 1800000
 
 mybatis-plus:
   configuration:

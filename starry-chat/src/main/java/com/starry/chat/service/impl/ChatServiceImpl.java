@@ -92,9 +92,13 @@ public class ChatServiceImpl implements ChatService {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    /** SSE 流超时毫秒数（工作流多节点串行执行耗时较长，需大于单次 LLM 超时 × 节点数） */
+    /** 普通对话 SSE 流超时毫秒数 */
     @Value("${chat.sse.timeout-ms:300000}")
     private long sseTimeoutMs;
+
+    /** 工作流场景 SSE 流超时毫秒数（工作流多节点串行执行耗时较长，需大于单次 LLM 超时 × 节点数） */
+    @Value("${chat.workflow.sse-timeout-ms:1800000}")
+    private long workflowSseTimeoutMs;
 
     /** SSE 心跳间隔毫秒数 */
     @Value("${chat.sse.heartbeat-interval-ms:15000}")
@@ -217,7 +221,9 @@ public class ChatServiceImpl implements ChatService {
 
     @Override
     public SseEmitter sendMessageStream(Long sessionId, String content) {
-        SseEmitter emitter = new SseEmitter(sseTimeoutMs);
+        // 工作流多节点串行执行耗时可能远超普通对话，绑定工作流的会话使用更长的 SSE 期限，
+        // 否则流中途超时客户端只会收到干净 EOF，前端将永久卡在"发送中"
+        SseEmitter emitter = new SseEmitter(resolveSseTimeout(sessionId));
         emitter.onTimeout(() -> log.warn("[SSE] timeout sessionId={}", sessionId));
         emitter.onError(e -> log.warn("[SSE] error sessionId={}: {}", sessionId, e.getMessage()));
 
@@ -226,9 +232,27 @@ public class ChatServiceImpl implements ChatService {
     }
 
     /**
+     * 根据会话绑定的 Agent 是否绑定工作流选择 SSE 流超时时间。
+     * 查询失败时回落为普通对话超时（会话不存在等错误场景下 doStream 会推送错误帧，超时长短无影响）。
+     */
+    private long resolveSseTimeout(Long sessionId) {
+        try {
+            ChatSession session = getActiveSession(sessionId);
+            AgentDetailDTO agent = agentService.getById(session.getAgentId());
+            if (agent != null && agent.getAgent() != null && agent.getAgent().getWorkflowId() != null) {
+                return workflowSseTimeoutMs;
+            }
+        } catch (Exception e) {
+            log.debug("[SSE] resolveSseTimeout fallback to default, sessionId={}: {}", sessionId, e.getMessage());
+        }
+        return sseTimeoutMs;
+    }
+
+    /**
      * 实际流式处理逻辑，运行在 llmExecutor 线程。
      */
     private void doStream(Long sessionId, String content, SseEmitter emitter) {
+        ScheduledFuture<?> heartbeat = null;
         try {
             if (content == null || content.isBlank()) {
                 emitter.send(SseChunk.error("消息内容不能为空"));
@@ -246,6 +270,12 @@ public class ChatServiceImpl implements ChatService {
                 doWorkflowStream(sessionId, content, session, agent, emitter);
                 return;
             }
+
+            // 3.5 启动心跳：RAG 检索、慢速 LLM 首 token 前连接空闲，防止被中间代理/网关判定超时切断。
+            // 心跳帧是注释行，前端忽略，仅用于保持连接
+            heartbeat = heartbeatExecutor.scheduleAtFixedRate(
+                    () -> sendHeartbeat(emitter, sessionId),
+                    heartbeatIntervalMs, heartbeatIntervalMs, TimeUnit.MILLISECONDS);
 
             // 3. 加载模型配置
             ModelConfig modelConfig = modelConfigMapper.selectById(agent.getAgent().getModelConfigId());
@@ -341,6 +371,10 @@ public class ChatServiceImpl implements ChatService {
                 emitter.completeWithError(e);
             } catch (Exception ex) {
                 log.warn("[doStreamChat] unexpected error send failed sessionId={}", sessionId);
+            }
+        } finally {
+            if (heartbeat != null) {
+                heartbeat.cancel(true);
             }
         }
     }

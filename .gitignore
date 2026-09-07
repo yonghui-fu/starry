@@ -108,6 +108,11 @@ secrets/
 # Claude Code
 .claude/
 
+# agents
+.agents/
+
+AGENTS.md
+
 # Temporary files
 *.swp
 *.swo

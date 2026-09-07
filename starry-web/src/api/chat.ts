@@ -148,8 +148,14 @@ export const sendMessageStream = (
   let finishReason: string | undefined
   let completionTokens: number | undefined
   let pendingDone = false
+  // 队列积压超过上限时关闭打字机，剩余内容直接透传，避免大输出时显示远远落后于模型
+  const TYPEWRITER_MAX_QUEUE = 300
+  let typewriterOff = false
+  // 是否已收到结束帧/错误帧：流在未收到任何终止帧的情况下 EOF 时，兜底报错，避免页面永久卡在发送中
+  let finished = false
 
   const flushChar = () => {
+    timer = null
     if (charQueue.length === 0) {
       if (pendingDone) {
         pendingDone = false
@@ -157,8 +163,9 @@ export const sendMessageStream = (
       }
       return
     }
-    const char = charQueue.shift()!
-    onChunk({ content: char })
+    // 按队列长度自适应分批吐出：积压越多吐得越快，避免大输出逐字吐导致页面长时间不响应
+    const batchSize = typewriterOff ? charQueue.length : Math.max(1, Math.ceil(charQueue.length / 20))
+    onChunk({ content: charQueue.splice(0, batchSize).join('') })
     if (charQueue.length > 0 || pendingDone) {
       timer = setTimeout(flushChar, typewriterDelay)
     } else {
@@ -193,6 +200,52 @@ export const sendMessageStream = (
       const decoder = new TextDecoder()
       let buffer = ''
 
+      // 处理一行 "data: {...}"。返回 true 表示该行是终止帧（结束/错误），调用方应停止读取
+      const handleDataLine = (line: string): boolean => {
+        const DATA_PREFIX = 'data:'
+        if (!line.startsWith(DATA_PREFIX)) return false
+        const json = line.slice(DATA_PREFIX.length).trim()
+        if (!json) return false
+        try {
+          const chunk: SseChunk = JSON.parse(json)
+          if (chunk.errorMessage) {
+            finished = true
+            stopTimer()
+            onChunk(chunk)
+            return true
+          }
+          if (chunk.finishReason) {
+            finished = true
+            finishReason = chunk.finishReason
+            completionTokens = chunk.completionTokens
+            if (typewriterDelay > 0 && charQueue.length > 0) {
+              pendingDone = true
+            } else {
+              onChunk({ finishReason, completionTokens })
+            }
+            return true
+          }
+          if (chunk.content) {
+            if (typewriterDelay > 0 && !typewriterOff) {
+              // 打字机效果：逐字加入队列（Array.from 保留 emoji 等代理对字符，split('') 会拆散它们）
+              charQueue.push(...Array.from(chunk.content))
+              if (charQueue.length > TYPEWRITER_MAX_QUEUE) {
+                // 积压过多说明模型输出速度远超打字机，继续逐字吐会让页面长时间假死：一次性吐完并关闭打字机
+                typewriterOff = true
+                if (timer !== null) clearTimeout(timer)
+                flushChar()
+              } else if (timer === null) {
+                timer = setTimeout(flushChar, typewriterDelay)
+              }
+            } else {
+              // 关闭打字机效果（或积压超限后）：直接透传
+              onChunk(chunk)
+            }
+          }
+        } catch (e) { console.warn('[SSE] parse error', line, e) }
+        return false
+      }
+
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
@@ -202,42 +255,16 @@ export const sendMessageStream = (
         buffer = lines.pop() ?? ''
 
         for (const line of lines) {
-          const DATA_PREFIX = 'data:'
-          if (line.startsWith(DATA_PREFIX)) {
-            const json = line.slice(DATA_PREFIX.length).trim()
-            if (!json) continue
-            try {
-              const chunk: SseChunk = JSON.parse(json)
-              if (chunk.errorMessage) {
-                stopTimer()
-                onChunk(chunk)
-                return
-              }
-              if (chunk.finishReason) {
-                finishReason = chunk.finishReason
-                completionTokens = chunk.completionTokens
-                if (typewriterDelay > 0 && charQueue.length > 0) {
-                  pendingDone = true
-                } else {
-                  onChunk({ finishReason, completionTokens })
-                }
-                return
-              }
-              if (chunk.content) {
-                if (typewriterDelay > 0) {
-                  // 打字机效果：逐字加入队列
-                  charQueue.push(...chunk.content.split(''))
-                  if (timer === null) {
-                    timer = setTimeout(flushChar, typewriterDelay)
-                  }
-                } else {
-                  // 关闭打字机效果：直接透传
-                  onChunk(chunk)
-                }
-              }
-            } catch (e) { console.warn('[SSE] parse error', line, e) }
-          }
+          if (handleDataLine(line)) return
         }
+      }
+
+      // 流 EOF 但未收到结束帧/错误帧：服务端超时或连接被切断。
+      // 先尝试解析缓冲区中残留的最后一行（可能缺结尾换行），再兜底报错，避免页面永久卡在发送中
+      if (!finished && handleDataLine(buffer)) return
+      if (!finished) {
+        stopTimer()
+        onChunk({ errorMessage: '响应中断，请重试' })
       }
     })
     .catch((err) => {

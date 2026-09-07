@@ -30,9 +30,6 @@ const newSessionTitle = ref('')
 const messageListRef = ref<HTMLElement | null>(null)
 const isAtBottom = ref(true) // 滚动策略：是否在底部
 
-// assistant 消息的 HTML 缓存，避免重复渲染
-const assistantHtmlCache = ref<Map<number, string>>(new Map())
-
 // ── 左侧会话列表 ─────────────────────────────────────
 const loadSessions = async () => {
   loadingSessions.value = true
@@ -112,7 +109,6 @@ const formatRelativeTime = (dateStr: string): string => {
 const loadMessages = async () => {
   if (!currentSessionId.value) return
   loadingMessages.value = true
-  assistantHtmlCache.value.clear()
   try {
     const result = await getMessageList(currentSessionId.value, { page: 1, pageSize: 100 })
     messages.value = result.list
@@ -147,6 +143,45 @@ const onInputKeydown = (e: KeyboardEvent) => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault()
     handleSend()
+  }
+}
+
+// ── 流式渲染缓冲 ─────────────────────────────────────
+// SSE 增量到达频率远高于渲染需要，逐块更新会让每个字符都触发一次全量 markdown
+// 解析 + v-html 重建（O(n²)），大输出时主线程被拖死、页面卡死。
+// 这里把增量合并进缓冲区，按固定间隔提交渲染；结束帧/错误帧到达时立即 flush，
+// 保证最终内容完整。间隔越大主线程压力越小、显示颗粒越粗。
+const streamBuffer = ref<{ msgIndex: number; text: string } | null>(null)
+const STREAM_RENDER_INTERVAL = 100 // 流式期间最大渲染频率：100ms 一次
+let streamTimer: ReturnType<typeof setTimeout> | null = null
+let lastCommitAt = 0
+
+const flushStreamBuffer = () => {
+  if (streamTimer !== null) {
+    clearTimeout(streamTimer)
+    streamTimer = null
+  }
+  const pending = streamBuffer.value
+  if (!pending) return
+  streamBuffer.value = null
+  lastCommitAt = performance.now()
+  const msg = messages.value[pending.msgIndex]
+  if (msg) msg.content += pending.text
+  scrollToBottom()
+}
+
+const queueStreamText = (msgIndex: number, text: string) => {
+  const pending = streamBuffer.value
+  if (pending && pending.msgIndex === msgIndex) {
+    pending.text += text
+  } else {
+    streamBuffer.value = { msgIndex, text }
+  }
+  const elapsed = performance.now() - lastCommitAt
+  if (elapsed >= STREAM_RENDER_INTERVAL) {
+    flushStreamBuffer()
+  } else if (streamTimer === null) {
+    streamTimer = setTimeout(flushStreamBuffer, STREAM_RENDER_INTERVAL - elapsed)
   }
 }
 
@@ -196,9 +231,13 @@ const handleSend = async () => {
     content,
     (chunk: SseChunk) => {
       if (chunk.errorMessage) {
+        flushStreamBuffer()
         ElMessage.error(chunk.errorMessage)
-        messages.value[assistantIndex].content = '⚠️ ' + chunk.errorMessage
-        messages.value[assistantIndex].finishReason = 'error'
+        // 保留已打印的部分内容，追加错误提示而不是覆盖
+        const errText = '⚠️ ' + chunk.errorMessage
+        const msg = messages.value[assistantIndex]
+        msg.content = msg.content ? msg.content + '\n\n' + errText : errText
+        msg.finishReason = 'error'
         // 错误时始终滚动，确保看到错误信息
         isAtBottom.value = true
         scrollToBottom()
@@ -206,13 +245,14 @@ const handleSend = async () => {
         return
       }
       if (chunk.finishReason) {
+        // 先把缓冲区里的剩余内容全部渲染出来，再落结束状态
+        flushStreamBuffer()
         messages.value[assistantIndex].finishReason = chunk.finishReason
         messages.value[assistantIndex].tokens = chunk.completionTokens ?? 0
         sending.value = false
         loadSessions()
       } else if (chunk.content) {
-        messages.value[assistantIndex].content += chunk.content
-        scrollToBottom()
+        queueStreamText(assistantIndex, chunk.content)
       }
     }
   )
