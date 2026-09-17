@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, nextTick, onMounted } from 'vue'
-import { Plus, ChatDotRound, Refresh, More } from '@element-plus/icons-vue'
+import { Plus, ChatDotRound, Refresh, More, Loading, CircleCheck, CircleClose } from '@element-plus/icons-vue'
 import {
   getSessionList, createSession, deleteSession,
   getMessageList, sendMessageStream,
@@ -82,6 +82,15 @@ const handleDeleteSession = (session: ChatSessionVO) => {
 }
 
 // ── 工具函数 ───────────────────────────────────────
+/** JSON 字符串格式化展示，解析失败原样返回 */
+const prettyJson = (s: string): string => {
+  try {
+    return JSON.stringify(JSON.parse(s), null, 2)
+  } catch {
+    return s
+  }
+}
+
 const formatRelativeTime = (dateStr: string): string => {
   if (!dateStr) return ''
   const date = new Date(dateStr)
@@ -238,6 +247,13 @@ const handleSend = async () => {
         const msg = messages.value[assistantIndex]
         msg.content = msg.content ? msg.content + '\n\n' + errText : errText
         msg.finishReason = 'error'
+        // 出错时把仍在执行中的工具步骤标记为失败
+        msg.steps?.forEach(s => {
+          if (s.toolResult === undefined) {
+            s.toolResult = chunk.errorMessage
+            s.toolSuccess = false
+          }
+        })
         // 错误时始终滚动，确保看到错误信息
         isAtBottom.value = true
         scrollToBottom()
@@ -251,6 +267,30 @@ const handleSend = async () => {
         messages.value[assistantIndex].tokens = chunk.completionTokens ?? 0
         sending.value = false
         loadSessions()
+      } else if (chunk.plan !== undefined) {
+        // 慢思考计划帧：整帧展示在工具步骤之前
+        messages.value[assistantIndex].plan = chunk.plan
+        scrollToBottom()
+      } else if (chunk.toolCallId && chunk.toolArguments !== undefined) {
+        // 工具调用开始帧：新增步骤
+        const msg = messages.value[assistantIndex]
+        if (!msg.steps) msg.steps = []
+        msg.steps.push({
+          toolCallId: chunk.toolCallId,
+          toolName: chunk.toolName ?? 'unknown',
+          toolArguments: chunk.toolArguments
+        })
+        scrollToBottom()
+      } else if (chunk.toolCallId && chunk.toolResult !== undefined) {
+        // 工具调用结果帧：回填结果/成败/耗时
+        const step = messages.value[assistantIndex].steps
+          ?.find(s => s.toolCallId === chunk.toolCallId)
+        if (step) {
+          step.toolResult = chunk.toolResult
+          step.toolSuccess = chunk.toolSuccess
+          step.durationMs = chunk.durationMs
+        }
+        scrollToBottom()
       } else if (chunk.content) {
         queueStreamText(assistantIndex, chunk.content)
       }
@@ -331,6 +371,36 @@ onMounted(async () => {
         <div class="message-list" ref="messageListRef" v-loading="loadingMessages" @scroll="onMessageScroll">
           <div v-for="msg in messages" :key="msg.id" class="message-item" :class="[msg.role, msg.finishReason === 'error' ? 'error' : '']">
             <div class="message-bubble">
+              <!-- 慢思考执行计划卡片 -->
+              <details v-if="msg.role === 'assistant' && msg.plan" class="plan-card" open>
+                <summary>执行计划</summary>
+                <pre class="plan-text">{{ msg.plan }}</pre>
+              </details>
+              <!-- ReAct 工具调用步骤卡片 -->
+              <div v-if="msg.role === 'assistant' && msg.steps && msg.steps.length" class="tool-steps">
+                <el-collapse>
+                  <el-collapse-item v-for="step in msg.steps" :key="step.toolCallId" :name="step.toolCallId">
+                    <template #title>
+                      <div class="tool-step-title">
+                        <el-icon v-if="step.toolResult === undefined" class="is-loading tool-step-icon"><Loading /></el-icon>
+                        <el-icon v-else-if="step.toolSuccess" class="tool-step-icon success"><CircleCheck /></el-icon>
+                        <el-icon v-else class="tool-step-icon danger"><CircleClose /></el-icon>
+                        <span class="tool-step-name">{{ step.toolName }}</span>
+                        <el-tag size="small" :type="step.toolResult === undefined ? 'info' : step.toolSuccess ? 'success' : 'danger'">
+                          {{ step.toolResult === undefined ? '执行中' : step.toolSuccess ? '成功' : '失败' }}
+                        </el-tag>
+                        <span v-if="step.durationMs !== undefined" class="tool-step-duration">{{ step.durationMs }}ms</span>
+                      </div>
+                    </template>
+                    <div class="tool-step-body">
+                      <div class="tool-step-label">参数</div>
+                      <pre class="tool-step-pre">{{ prettyJson(step.toolArguments) }}</pre>
+                      <div class="tool-step-label">结果</div>
+                      <pre class="tool-step-pre">{{ step.toolResult ?? '' }}</pre>
+                    </div>
+                  </el-collapse-item>
+                </el-collapse>
+              </div>
               <!-- 加载动画：内容为空且未结束 -->
               <div v-if="msg.role === 'assistant' && !msg.content && !msg.finishReason" class="loading-dots">
                 <span></span><span></span><span></span>
@@ -619,6 +689,112 @@ onMounted(async () => {
     transform: scale(1);
     opacity: 1;
   }
+}
+
+/* ── 慢思考执行计划卡片 ── */
+.plan-card {
+  margin-bottom: 8px;
+}
+
+.plan-card summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--el-text-color-regular, #606266);
+  background: var(--el-fill-color-light, #f5f5f5);
+  border-radius: 6px;
+  padding: 4px 10px;
+  user-select: none;
+}
+
+.plan-text {
+  margin: 0;
+  padding: 6px 10px;
+  background: var(--el-fill-color-light, #f5f5f5);
+  border-radius: 0 0 6px 6px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary, #909399);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 300px;
+  overflow-y: auto;
+  font-family: inherit;
+}
+
+/* ── ReAct 工具调用步骤卡片 ── */
+.tool-steps {
+  margin-bottom: 8px;
+}
+
+.tool-steps :deep(.el-collapse) {
+  border: none;
+}
+
+.tool-steps :deep(.el-collapse-item__header) {
+  height: auto;
+  min-height: 32px;
+  line-height: 1.6;
+  border-bottom: none;
+  background: var(--el-fill-color-light, #f5f5f5);
+  border-radius: 6px;
+  padding: 4px 10px;
+}
+
+.tool-steps :deep(.el-collapse-item__wrap) {
+  border-bottom: none;
+}
+
+.tool-steps :deep(.el-collapse-item__content) {
+  padding-bottom: 6px;
+}
+
+.tool-step-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.tool-step-icon {
+  flex-shrink: 0;
+}
+
+.tool-step-icon.success {
+  color: var(--el-color-success, #67c23a);
+}
+
+.tool-step-icon.danger {
+  color: var(--el-color-danger, #f56c6c);
+}
+
+.tool-step-name {
+  font-weight: 500;
+}
+
+.tool-step-duration {
+  color: var(--el-text-color-secondary, #909399);
+  font-size: 12px;
+}
+
+.tool-step-body {
+  font-size: 12px;
+}
+
+.tool-step-label {
+  color: var(--el-text-color-secondary, #909399);
+  margin: 6px 0 2px;
+}
+
+.tool-step-pre {
+  margin: 0;
+  padding: 6px 8px;
+  background: var(--el-fill-color-light, #f5f5f5);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 200px;
+  overflow-y: auto;
+  font-family: inherit;
 }
 
 .message-content {

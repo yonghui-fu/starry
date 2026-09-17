@@ -33,6 +33,22 @@ export interface ChatMessageVO {
   finishReason: string
   latencyMs: number
   createdAt: string
+  /** 工具调用步骤（仅流式期间由工具事件帧构建，服务端历史接口不返回） */
+  steps?: ToolStep[]
+  /** 慢思考执行计划（仅流式期间由 plan 帧构建，服务端历史接口不返回） */
+  plan?: string
+}
+
+/**
+ * 工具调用步骤
+ */
+export interface ToolStep {
+  toolCallId: string
+  toolName: string
+  toolArguments: string
+  toolResult?: string
+  toolSuccess?: boolean
+  durationMs?: number
 }
 
 /**
@@ -117,12 +133,21 @@ export const sendMessage = (sessionId: number, data: SendMessageRequest) =>
 
 /**
  * SSE 流式推送的数据块（与后端 SseChunk 对应）。
+ * content 非空=增量文本帧；finishReason 非空=结束帧；toolCallId 非空=ReAct 工具事件帧
+ * （toolArguments 有值=调用开始帧，toolResult 有值=调用结果帧）；plan 非空=慢思考计划帧。
  */
 export interface SseChunk {
   content?: string
   finishReason?: string
   completionTokens?: number
   errorMessage?: string
+  toolCallId?: string
+  toolName?: string
+  toolArguments?: string
+  toolResult?: string
+  toolSuccess?: boolean
+  durationMs?: number
+  plan?: string
 }
 
 /**
@@ -224,6 +249,16 @@ export const sendMessageStream = (
               onChunk({ finishReason, completionTokens })
             }
             return true
+          }
+          if (chunk.plan !== undefined) {
+            // 慢思考计划帧：不进打字机队列、不终止读取，直接透传
+            onChunk(chunk)
+            return false
+          }
+          if (chunk.toolCallId) {
+            // 工具事件帧：不进打字机队列、不终止读取，直接透传
+            onChunk(chunk)
+            return false
           }
           if (chunk.content) {
             if (typewriterDelay > 0 && !typewriterOff) {

@@ -1,8 +1,12 @@
 package com.starry.chat.entity;
 
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.starry.common.dto.ChatRequest;
 import com.starry.common.entity.BaseEntity;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+
+import java.util.List;
 
 /**
  * 消息实体，对应表 chat_message。
@@ -40,4 +44,16 @@ public class ChatMessage extends BaseEntity {
      * LLM 响应耗时（毫秒）
      */
     private Integer latencyMs;
+
+    /**
+     * 工具调用列表（assistant 工具轮消息）。仅存 Redis 上下文，不落库
+     */
+    @TableField(exist = false)
+    private List<ChatRequest.ToolCall> toolCalls;
+
+    /**
+     * 工具结果消息对应的工具调用 id（role=tool）。仅存 Redis 上下文，不落库
+     */
+    @TableField(exist = false)
+    private String toolCallId;
 }

@@ -2,12 +2,9 @@ package com.starry.chat.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.starry.agent.dto.AgentDetailDTO;
 import com.starry.agent.service.AgentService;
 import com.starry.mcp.entity.McpTool;
-import com.starry.mcp.service.McpClientService;
 import com.starry.mcp.service.McpToolService;
 import com.starry.workflow.engine.WorkflowEngine;
 import com.starry.workflow.engine.WorkflowStreamListener;
@@ -31,6 +28,7 @@ import com.starry.common.exception.ErrorCode;
 import com.starry.common.http.ClientDisconnectedException;
 import com.starry.common.http.LlmApiException;
 import com.starry.common.util.MdcTaskWrapper;
+import com.starry.provider.adapter.ProviderAdapter;
 import com.starry.provider.adapter.ProviderAdapterFactory;
 import com.starry.provider.entity.ModelConfig;
 import com.starry.provider.entity.Provider;
@@ -53,8 +51,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * 对话服务实现。
@@ -82,9 +80,7 @@ public class ChatServiceImpl implements ChatService {
     @Autowired
     private McpToolService mcpToolService;
     @Autowired
-    private McpClientService mcpClientService;
-    @Autowired
-    private ObjectMapper objectMapper;
+    private ReactLoopService reactLoopService;
     @Autowired
     private Executor llmExecutor;
     @Autowired
@@ -190,14 +186,37 @@ public class ChatServiceImpl implements ChatService {
                 agent.getAgent().getSystemPrompt(), history, content,
                 agent.getAgent().getKnowledgeBaseId(), provider, modelConfig);
 
-        // 3. 调用 LLM
-        ChatRequest request = new ChatRequest(
-                modelConfig.getModelId(),
-                messages,
-                agent.getAgent().getTemperature() != null ? agent.getAgent().getTemperature().doubleValue() : null,
-                agent.getAgent().getMaxTokens()
-        );
-        ChatResponse response = providerAdapterFactory.getAdapter(provider).chat(request, provider);
+        // 2.5 user 消息先入 Redis 上下文，保证与后续工具轮消息的顺序一致
+        chatContextCache.append(sessionId, userMsg, agent.getAgent().getMaxContextTurns());
+
+        // 3. 调用 LLM（绑定工具时走 ReAct 循环：不调工具的轮次响应即最终答案）
+        ProviderAdapter adapter = providerAdapterFactory.getAdapter(provider);
+        Double temperature = agent.getAgent().getTemperature() != null
+                ? agent.getAgent().getTemperature().doubleValue() : null;
+        Integer maxTokens = agent.getAgent().getMaxTokens();
+        List<McpTool> tools = loadBoundTools(agent);
+
+        ChatResponse response;
+        if (tools.isEmpty()) {
+            response = adapter.chat(
+                    new ChatRequest(modelConfig.getModelId(), messages, temperature, maxTokens), provider);
+        } else {
+            ReactLoopService.ReActOutcome outcome = reactLoopService.run(
+                    messages, tools, adapter, provider, modelConfig.getModelId(),
+                    temperature, maxTokens, null);
+            // 工具轮消息写入 Redis 上下文（多轮对话模型可回忆）
+            for (ChatMessage m : outcome.toolMessages()) {
+                m.setSessionId(sessionId);
+                chatContextCache.append(sessionId, m, agent.getAgent().getMaxContextTurns());
+            }
+            if (outcome.directAnswer() != null) {
+                response = outcome.directAnswer();
+            } else {
+                // 达迭代上限仍调工具：不带 tools 的同步调用强制收尾
+                response = adapter.chat(
+                        new ChatRequest(modelConfig.getModelId(), messages, temperature, maxTokens), provider);
+            }
+        }
 
         // 4. 写 assistant 消息
         long latency = System.currentTimeMillis() - userMsg.getCreatedAt().toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
@@ -210,8 +229,7 @@ public class ChatServiceImpl implements ChatService {
         assistantMsg.setLatencyMs((int) latency);
         chatMessageMapper.insert(assistantMsg);
 
-        // 5. 写 Redis
-        chatContextCache.append(sessionId, userMsg, agent.getAgent().getMaxContextTurns());
+        // 5. assistant 消息入 Redis 上下文
         chatContextCache.append(sessionId, assistantMsg, agent.getAgent().getMaxContextTurns());
 
         return toVO(assistantMsg);
@@ -295,60 +313,51 @@ public class ChatServiceImpl implements ChatService {
             // 6. 加载 Agent 绑定的 MCP 工具（agent_tool → mcp_tool）
             List<McpTool> tools = loadBoundTools(agent);
 
-            // 7. 构造 LLM 请求（工具为空时 tools=null，请求体与原有逻辑完全一致）
-            ChatRequest request = new ChatRequest(
-                    modelConfig.getModelId(),
-                    messages,
-                    agent.getAgent().getTemperature() != null
-                            ? agent.getAgent().getTemperature().doubleValue() : null,
-                    agent.getAgent().getMaxTokens(),
-                    toToolList(tools)
-            );
-
-            // 8. 流式回调：累积增量文本、流结束时落库并推送结束帧
+            // 7. 流式回调：累积增量文本、流结束时落库并推送结束帧
             BiConsumer<String, ChatResponse> onChunk =
                     buildStreamCallback(sessionId, session, agent, emitter, content);
 
-            // 9. 无工具：直接流式调用，与原有逻辑一致
+            Double temperature = agent.getAgent().getTemperature() != null
+                    ? agent.getAgent().getTemperature().doubleValue() : null;
+            Integer maxTokens = agent.getAgent().getMaxTokens();
+            ProviderAdapter adapter = providerAdapterFactory.getAdapter(provider);
+
+            // 8. 无工具：直接流式调用，与原有逻辑一致
             if (tools.isEmpty()) {
-                providerAdapterFactory.getAdapter(provider).streamChat(request, provider, onChunk);
+                adapter.streamChat(new ChatRequest(modelConfig.getModelId(), messages, temperature, maxTokens),
+                        provider, onChunk);
                 return;
             }
 
-            // 10. 有工具：先同步调用一次，判断模型是否请求工具调用
-            long firstCallStart = System.currentTimeMillis();
-            ChatResponse firstResponse = providerAdapterFactory.getAdapter(provider).chat(request, provider);
-            if (firstResponse.toolCalls() == null || firstResponse.toolCalls().isEmpty()) {
-                // 模型未调用工具直接回答：按原有推送逻辑推送完整文本
-                finishWithText(sessionId, session, agent, emitter, firstResponse, content, firstCallStart);
-                return;
+            // 9. ReAct 循环：同步推理轮（带 tools）+ 工具执行，步骤事件实时推 SSE
+            //    （断连时抛 ClientDisconnectedException 中止）
+            Consumer<SseChunk> stepEmitter = chunk -> {
+                try {
+                    emitter.send(chunk);
+                } catch (IOException | IllegalStateException e) {
+                    throw new ClientDisconnectedException("客户端已断开 sessionId=" + sessionId, e);
+                }
+            };
+            long reactStart = System.currentTimeMillis();
+            ReactLoopService.ReActOutcome outcome = reactLoopService.run(
+                    messages, tools, adapter, provider, modelConfig.getModelId(),
+                    temperature, maxTokens, stepEmitter);
+
+            // 10. 工具轮消息写入 Redis 上下文（多轮对话模型可回忆）
+            for (ChatMessage m : outcome.toolMessages()) {
+                m.setSessionId(sessionId);
+                chatContextCache.append(sessionId, m, agent.getAgent().getMaxContextTurns());
             }
 
-            // 11. 追加 assistant 工具调用消息（带上首调返回的 tool_calls）
-            String firstContent = firstResponse.content();
-            messages.add(new ChatRequest.Message(
-                    ChatConstants.ROLE_ASSISTANT,
-                    firstContent != null && !firstContent.isEmpty() ? firstContent : null,
-                    null,
-                    firstResponse.toolCalls()
-            ));
-
-            // 12. 逐个执行工具，结果作为 role=tool 消息追加，对应 tool_call_id
-            for (ChatRequest.ToolCall toolCall : firstResponse.toolCalls()) {
-                String toolResult = executeTool(tools, toolCall);
-                messages.add(new ChatRequest.Message(
-                        ChatConstants.ROLE_TOOL, toolResult, toolCall.id(), null));
+            if (outcome.directAnswer() != null) {
+                // 11. 快速回答：模型某轮决定不调工具（含首轮），该轮响应即最终答案。
+                //     直接推送（打字机效果等效流式），不再额外调 LLM
+                finishWithText(sessionId, session, agent, emitter, outcome.directAnswer(), content, reactStart);
+            } else {
+                // 12. 达迭代上限仍调工具：不带 tools 的最终流式调用强制收尾
+                adapter.streamChat(new ChatRequest(modelConfig.getModelId(), messages, temperature, maxTokens),
+                        provider, onChunk);
             }
-
-            // 13. 第二次 LLM 调用（流式，不带 tools 让模型直接作答），结果推给用户
-            ChatRequest secondRequest = new ChatRequest(
-                    modelConfig.getModelId(),
-                    messages,
-                    agent.getAgent().getTemperature() != null
-                            ? agent.getAgent().getTemperature().doubleValue() : null,
-                    agent.getAgent().getMaxTokens()
-            );
-            providerAdapterFactory.getAdapter(provider).streamChat(secondRequest, provider, onChunk);
 
         } catch (BizException e) {
             try {
@@ -571,9 +580,36 @@ public class ChatServiceImpl implements ChatService {
             messages.add(new ChatRequest.Message(ChatConstants.ROLE_SYSTEM, finalSystemPrompt));
         }
 
-        // 历史消息（只取最近 maxContextTurns 轮，即 maxContextTurns*2 条）
-        for (ChatMessage m : history) {
-            messages.add(new ChatRequest.Message(m.getRole(), m.getContent()));
+        // 历史消息（只取最近 maxContextTurns 轮，即 maxContextTurns*2 条）。
+        // 工具轮消息同样占据窗口槽位，滑动窗口可能截断轮次，先做守卫：
+        // 丢弃开头到第一个 user 之前的部分（被截断轮次的残尾），
+        // 丢弃尾部 role=tool / 带 toolCalls 的 assistant（不完整的轮次），
+        // 避免向提供商发送畸形序列（悬空 tool 消息会被 400）
+        int start = 0;
+        while (start < history.size() && !ChatConstants.ROLE_USER.equals(history.get(start).getRole())) {
+            start++;
+        }
+        int end = history.size();
+        while (end > start) {
+            ChatMessage tail = history.get(end - 1);
+            boolean incomplete = ChatConstants.ROLE_TOOL.equals(tail.getRole())
+                    || (tail.getToolCalls() != null && !tail.getToolCalls().isEmpty());
+            if (incomplete) {
+                end--;
+            } else {
+                break;
+            }
+        }
+        for (ChatMessage m : history.subList(start, end)) {
+            if (m.getToolCalls() != null && !m.getToolCalls().isEmpty()) {
+                // assistant 工具轮消息：携带 toolCalls
+                messages.add(new ChatRequest.Message(m.getRole(), m.getContent(), null, m.getToolCalls()));
+            } else if (ChatConstants.ROLE_TOOL.equals(m.getRole())) {
+                // 工具结果消息：携带 toolCallId
+                messages.add(new ChatRequest.Message(m.getRole(), m.getContent(), m.getToolCallId(), null));
+            } else {
+                messages.add(new ChatRequest.Message(m.getRole(), m.getContent()));
+            }
         }
 
         // 当前用户输入
@@ -593,56 +629,6 @@ public class ChatServiceImpl implements ChatService {
                 .map(AgentDetailDTO.AgentToolVO::getId)
                 .toList();
         return mcpToolService.listByIds(toolIds);
-    }
-
-    /**
-     * 把 MCP 工具定义转换为 LLM 请求的 tools 参数。空列表返回 null（请求体不带 tools 字段）。
-     */
-    private List<ChatRequest.Tool> toToolList(List<McpTool> tools) {
-        if (tools == null || tools.isEmpty()) {
-            return null;
-        }
-        return tools.stream()
-                .map(t -> new ChatRequest.Tool(
-                        t.getName(),
-                        t.getDescription(),
-                        t.getInputSchema() != null ? t.getInputSchema() : Map.of()))
-                .toList();
-    }
-
-    /**
-     * 执行一次工具调用。失败时把错误信息作为工具结果返回，由 LLM 告知用户，不中断对话。
-     */
-    private String executeTool(List<McpTool> tools, ChatRequest.ToolCall toolCall) {
-        McpTool tool = tools.stream()
-                .filter(t -> toolCall.name().equals(t.getName()))
-                .findFirst()
-                .orElse(null);
-        if (tool == null) {
-            return "未知工具: " + toolCall.name();
-        }
-        try {
-            Map<String, Object> arguments = parseArguments(toolCall.arguments());
-            return mcpClientService.callTool(tool.getServerId(), toolCall.name(), arguments);
-        } catch (Exception e) {
-            log.warn("[doStream] 工具调用失败 tool={}: {}", toolCall.name(), e.getMessage());
-            return "工具调用失败: " + e.getMessage();
-        }
-    }
-
-    /**
-     * 解析工具调用入参 JSON 字符串。解析失败返回空 Map（交给工具侧报错）。
-     */
-    private Map<String, Object> parseArguments(String argumentsJson) {
-        if (argumentsJson == null || argumentsJson.isBlank()) {
-            return Map.of();
-        }
-        try {
-            return objectMapper.readValue(argumentsJson, new TypeReference<Map<String, Object>>() {});
-        } catch (Exception e) {
-            log.warn("[doStream] 工具入参解析失败，使用空参数: {}", e.getMessage());
-            return Map.of();
-        }
     }
 
     /**

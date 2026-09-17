@@ -39,10 +39,17 @@ server:
 # ===== Chat 配置 =====
 chat:
   sse:
-    # 普通对话 SSE 流超时
-    timeout-ms: 300000
+    # 普通对话 SSE 流超时：ReAct 多轮同步推理（单轮最长 120s）需要更大预算
+    timeout-ms: 600000
     # SSE 心跳间隔：执行期间周期发送心跳帧保持连接（防止代理/网关空闲超时切断）
     heartbeat-interval-ms: 15000
+  react:
+    # ReAct 最大工具轮数，模型持续请求工具时达到该值强制收尾
+    max-iterations: 5
+    # 慢思考：进入工具轮前先让模型输出执行计划（额外一次无工具 LLM 调用）
+    plan-enabled: true
+    # 计划最大生成 token 数
+    plan-max-tokens: 1024
   llm:
     # 流式 LLM 单次读超时：流在某次读取上停滞超过该时长判定挂起并中止（0=不超时）
     stream-read-timeout-ms: 120000
